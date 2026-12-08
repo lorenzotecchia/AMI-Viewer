@@ -105,9 +105,10 @@ inline MaxtreeResult run_maxtree(const aip::imageNd<int> &in, const MaxtreeParam
 }
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
-// quantised level of intensity v, mirroring getMaxtree's integer path (v clamped to [mn,mx])
+// quantised level of intensity v, mirroring getMaxtree's integer path (v clamped up to mn; v > mx returns levels+1 = nothing selected)
 inline long quant_level(long v, long mn, long mx, long levels) {
-  v = std::min(std::max(v, mn), mx);
+  if (v > mx) return levels + 1;
+  v = std::max(v, mn);
   if (mx - mn < levels) return v - mn;
   float factor = static_cast<float>(mx - mn) / levels;
   return (long)((v - mn) / factor);
@@ -169,6 +170,7 @@ inline std::vector<int> watershed_input(const aip::imageNd<int> &in, const Water
 inline std::vector<int> run_watershed(const aip::imageNd<int> &in, const WatershedParams &p) {
   aip::imageNd<int> im(in);
   *im.getdata_ptr() = watershed_input(in, p);
+  if (p.gradient) (*im.getdata_ptr())[0] = p.levels - 1;  // gradient bg is ~0 at pixel 0, which would make GetWatershedImage invert (data[0] < max/2)
   im.GetWatershedImage();
   return *im.getdata_ptr();
 }

@@ -49,10 +49,11 @@ void test_maxtree_select() { auto r = viewer::run_maxtree(two_squares(), {256, 4
 void test_quant_level() {
   assert(viewer::quant_level(150, 100, 200, 256) == 50);              // range < levels: v - mn
   assert(viewer::quant_level(600, 0, 1000, 100) == 60);               // (v-mn)/(1000/100)
-  assert(viewer::quant_level(-5, 0, 1000, 100) == 0 && viewer::quant_level(2000, 0, 1000, 100) == 100);  // clamped
+  assert(viewer::quant_level(-5, 0, 1000, 100) == 0 && viewer::quant_level(2000, 0, 1000, 100) == 101);  // below clamped, above = nothing selected
   auto im = two_squares(); for (auto &v : *im.getdata_ptr()) v = v * 10 + 500;   // range 1000 >= levels 64
   auto r = viewer::run_maxtree(im, {64, 4});
   auto selA = viewer::maxtree_select(r, 22, viewer::quant_level(1500, 500, 1500, 64)); assert(std::count(selA.begin(), selA.end(), 1) == 9);
+  auto none = viewer::maxtree_select(r, 22, viewer::quant_level(5000, 500, 1500, 64)); assert(std::count(none.begin(), none.end(), 1) == 0);  // T above max
 }
 void test_maxtree_select_offset() {   // non-zero minimum and range >= levels -> quantisation active
   auto im = two_squares(); for (auto &v : *im.getdata_ptr()) v = v * 10 + 500;   // bg 500, B 1000, A 1500
@@ -70,6 +71,9 @@ void test_watershed() { viewer::WatershedParams p; p.sigma=0; p.gradient=false; 
   double m = means[lab[22]];   // basin of square A also holds flooded background, so use its own mean
   auto sel = viewer::select_basins(lab, means, m, m, {}); assert(sel[22] == 1);
   auto off = viewer::select_basins(lab, means, m, m, {lab[22]}); assert(off[22] == 0); }   // click-toggle removes it
+void test_watershed_gradient() { viewer::WatershedParams p; p.sigma=0; p.gradient=true; p.levels=16;
+  auto lab = viewer::run_watershed(two_squares(), p);
+  assert(lab[22] > 0 && lab[77] > 0 && lab[22] != lab[77] && lab[22] == lab[23]); }
 void test_noise_and_oom() { assert((viewer::noise_map({5,3},{4,3}) == std::vector<int>{1,0}));
   assert(viewer::guarded([]{ throw std::bad_alloc(); }) == "out of memory, lower levels"); assert(viewer::guarded([]{}).empty()); }
 
@@ -119,6 +123,7 @@ int main(int argc, char **argv) {
   test_maxtree_select_offset();
   test_quant_level();
   test_watershed();
+  test_watershed_gradient();
   test_noise_and_oom();
   test_raster();
   test_display_png();

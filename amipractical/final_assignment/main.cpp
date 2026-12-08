@@ -40,6 +40,7 @@ struct App {
   std::vector<int> ws_labels, raw_sl, ad_sl;
   std::vector<double> ws_means;
   std::vector<uint8_t> sel; Overlap ov{0, 0, 0, 0, 0}; bool ov_ok = false;
+  bool pending_volume = false, square_px = false;   // pending_volume: run next frame so the status text is drawn first
   bool proc_dirty = true, sel_dirty = true, img_dirty = true;
 
   // volume-level result ("Run on volume")
@@ -391,7 +392,9 @@ static void handle_image_input(App &a, const ImgFrame &f) {
   if (a.drawing && ImGui::IsItemDeactivated()) {
     a.drawing = false;
     size_t need = a.cur.type == Annotation::Freehand ? 3 : 2;
-    if (a.cur.pts.size() >= need) { a.anns.push_back(a.cur); recompute_rois(a); }
+    bool tiny = a.cur.type != Annotation::Freehand && a.cur.pts.size() == 2 &&
+                std::hypot(a.cur.pts[1][0] - a.cur.pts[0][0], a.cur.pts[1][1] - a.cur.pts[0][1]) < 1.0f;   // plain click, no drag
+    if (a.cur.pts.size() >= need && !tiny) { a.anns.push_back(a.cur); recompute_rois(a); }
   }
 }
 
@@ -399,8 +402,8 @@ static void handle_image_input(App &a, const ImgFrame &f) {
 static void draw_slice_view(App &a) {
   ImGui::Begin("Slice view");
   if (!a.raw) { ImGui::TextUnformatted("no volume loaded"); ImGui::End(); return; }
-  size_t nu, nv, ns; dims(a, a.axis, nu, nv, ns);
   if (ImGui::Combo("axis", &a.axis, "sagittal\0coronal\0axial\0")) { a.slice = (int)a.raw->getsize(a.axis) / 2; a.has_seed = false; a.drawing = false; dirty_all(a); }
+  size_t nu, nv, ns; dims(a, a.axis, nu, nv, ns);
   if (ImGui::SliderInt("slice", &a.slice, 0, (int)ns - 1, "%d", ImGuiSliderFlags_AlwaysClamp)) dirty_all(a);
   static const char *vn[5] = {"orig", "labels", "levels", "noise", "selection"};
   for (int v = 0; v < 5; v++) {
@@ -411,12 +414,13 @@ static void draw_slice_view(App &a) {
     ImGui::SameLine();
   }
   ImGui::NewLine();
-  if (ImGui::SliderFloat("alpha", &a.alpha, 0.0f, 1.0f)) a.img_dirty = true;
+  if (ImGui::SliderFloat("alpha", &a.alpha, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp)) a.img_dirty = true;
+  ImGui::SameLine(); ImGui::Checkbox("square pixels", &a.square_px);   // display only; ml and ROI areas stay header-based
   refresh(a);
 
   // display size keeps the physical aspect ratio of the slice
   nifti_image *h = a.raw->getheader();
-  float pu = h ? std::max(0.001f, (float)h->pixdim[a.axis == 0 ? 2 : 1]) : 1, pv = h ? std::max(0.001f, (float)h->pixdim[a.axis == 2 ? 2 : 3]) : 1;
+  float pu = h && !a.square_px ? std::max(0.001f, (float)h->pixdim[a.axis == 0 ? 2 : 1]) : 1, pv = h && !a.square_px ? std::max(0.001f, (float)h->pixdim[a.axis == 2 ? 2 : 3]) : 1;
   ImVec2 av = ImGui::GetContentRegionAvail();
   float wmm = nu * pu, hmm = nv * pv, k = std::max(1.0f, std::min(av.x / wmm, av.y / hmm));
   ImVec2 size(wmm * k, hmm * k), p0 = ImGui::GetCursorScreenPos();
@@ -442,6 +446,7 @@ static void draw_slice_view(App &a) {
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
 static void draw_evaluation_window(App &a) {
   ImGui::Begin("Evaluation");
+  if (a.pending_volume) { a.pending_volume = false; run_volume(a); }   // status was drawn last frame
   ImGui::TextWrapped("%s", a.status.c_str());
   ImGui::Separator();
   if (!a.mask) ImGui::TextUnformatted("no Brain mask");
@@ -449,8 +454,9 @@ static void draw_evaluation_window(App &a) {
   if (a.vol_valid) {
     if (a.vol_has_ref) ImGui::Text("volume Dice %.3f  Jaccard %.3f", a.vol_ov.dice, a.vol_ov.jaccard);
     ImGui::Text("segmented %.1f ml, reference %.1f ml", a.vol_seg_ml, a.vol_ref_ml);
+    ImGui::TextWrapped("from: %s", a.csv_row.c_str());
   }
-  if (ImGui::Button("Run on volume")) run_volume(a);
+  if (ImGui::Button("Run on volume")) { a.pending_volume = true; a.status = "running on volume..."; }
   ImGui::SameLine();
   if (ImGui::Button("Append to results.csv")) {
     if (!a.vol_valid) a.status = "run on volume first";
