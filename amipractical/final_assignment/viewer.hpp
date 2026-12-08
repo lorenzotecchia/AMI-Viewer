@@ -121,6 +121,7 @@ inline std::vector<uint8_t> maxtree_select(MaxtreeResult &r, size_t seed, long L
   if (seed >= r.labels.size()) return sel;
   auto &comps = r.tree.getcomponents();
   size_t c = r.labels[seed];
+  if (c >= comps.size()) return sel;   // labels without their tree (e.g. a lossy copy): never index past comps
   while (c != 0 && comps[c].parent != c && long(comps[comps[c].parent].level) >= L) c = comps[c].parent;
   if (long(comps[c].level) < L) return sel;
   for (auto q : r.tree.getpoints(c)) sel[q] = 1;

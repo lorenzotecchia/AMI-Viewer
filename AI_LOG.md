@@ -27,6 +27,22 @@ Files given to AI: Final_assignment_2026.pdf, amipractical/final_assignment/{mai
 
 ### Later user messages
 - "ok keep going" (sent twice)
+- "ok, keep going, and how is it going so far?"
+- "what is still running?"
+- "where should I run the viewer from? whcih directory?"
+- "how can I load the scans from the @amipractical_data/"
+
+### Debugging session (after implementation)
+User prompts, verbatim:
+- "we need to debug it bc the thing loads fine but after messing up with the GUI the program shuts down. Should we try and make a version we can test on my computer and can run on the vagrant VM?"
+- "the vagrant VM is very small and i cannot write > or < characters"
+- "try now"
+- "i've run the thing again"
+- "add the log lines and relaunch it"
+- "also there seems to be something wrong with the watershed and matre. For maxtree i only can see a single red dot by clicking on the screen. I was imagining something I can click and run the maxtree building or the watershed with the parameters. I don't understand what is doing right now"
+- "looks good like this"
+
+What the AI (Claude Code, Claude Opus 5.5) did: built a sanitizer (ASan/UBSan) copy and temporary step logging (removed afterwards), ran the viewer under gdb on the VM display, and found a segfault in `viewer::maxtree_select` on the first seed click: the maxtree result is stored via `std::optional::emplace` (controller ruling R2), which copies it, and the provided `imageNd` copy constructor did not copy `components`. Fix: header change 5 (copy `components`), a bounds guard in `maxtree_select`, and the regression test `test_maxtree_result_copy` (failed before the fix, passes after). The "single red dot" was the seed marker: results are shown only after switching the view to labels / levels / selection; the user chose to keep this behaviour.
 
 ### Generated documents
 - Design: docs/superpowers/specs/2026-12-08-amip-viewer-design.md
@@ -40,6 +56,7 @@ Task text: plan Task 1. Files touched: amipractical/final_assignment/image_final
 2. Added `getheader()` and `getcomponents()`: the viewer needs the header and maxtree components.
 3. `getMaxtree(..., bool write_components = true)`: the components file is written only if `write_components && header != NULL`; slice images have no header and previously crashed on `header->fname`.
 4. `GetNNeigbours`: `dimy`/`dimz` default to 1 when `ndim` is lower; the original read `dimensions[2]` past the end for 2D images.
+5. Copy constructor and assignment operator now also copy `components`. The originals dropped the maxtree, so the GUI (which stores a copy of the maxtree result) crashed with a segfault in `maxtree_select` on the first seed click. Found with gdb during the post-implementation debugging session; covered by `test_maxtree_result_copy`.
 
 ## Known limitations of provided code
 - `valid_neighbours(..., delta=1)` rejects diagonal offsets, so connectivity 8 / 26 behave like 4 / 6. Reported, not fixed.
@@ -70,19 +87,21 @@ Files produced or changed by AI, with the grep counts used to check the markers:
 - `amipractical/final_assignment/viewer.hpp`: entirely AI-written (new file).
 - `amipractical/final_assignment/selftest.cpp`: entirely AI-written (new file).
 - `amipractical/final_assignment/CMakeLists.txt`: only the selftest target (`add_executable(selftest ...)`, its include, link and `-UNDEBUG` lines, about 6 lines). The rest is the provided file.
-- `amipractical/final_assignment/image_final_assignment.hpp`: only the 7 lines marked `CHANGED (final assignment)` (checked with grep). The rest is the provided file:
+- `amipractical/final_assignment/image_final_assignment.hpp`: only the 9 lines marked `CHANGED (final assignment)` (checked with grep). The rest is the provided file:
   - line 348: `strides[0] = 1; // strides[0] was uninitialised/0, so data size was 0`
   - line 351: `sizes[i - 1] = dims.begin()[i - 1]; // off-by-one read past dims`
-  - line 663: `// accessors needed by the viewer` (introduces the `getheader()` and `getcomponents()` accessors below it)
-  - line 1208: `const bool write_components = true` parameter of `getMaxtree`, marked `// optional components file`
-  - line 1421: `// header is NULL for slice images; file writing optional` (the components file is written only when `write_components && header != NULL`)
-  - lines 1589, 1590: `dimy`/`dimz` defaults in `GetNNeigbours`, `// avoid reading past dimensions[] for 1D/2D` and `// same, for 2D`
+  - line 374: `components = rhs.components;` in the copy constructor (copies lost the maxtree)
+  - line 403: `components = rhs.components;` in the assignment operator (same)
+  - line 665: `// accessors needed by the viewer` (introduces the `getheader()` and `getcomponents()` accessors below it)
+  - line 1210: `const bool write_components = true` parameter of `getMaxtree`, marked `// optional components file`
+  - line 1423: `// header is NULL for slice images; file writing optional` (the components file is written only when `write_components && header != NULL`)
+  - lines 1591, 1592: `dimy`/`dimz` defaults in `GetNNeigbours`, `// avoid reading past dimensions[] for 1D/2D` and `// same, for 2D`
 - `.gitignore`: the `amipractical/final_assignment/build/` entry.
 - Documents: `docs/superpowers/specs/2026-12-08-amip-viewer-design.md`, `docs/superpowers/plans/2026-12-08-amip-viewer.md`, `AI_LOG.md`, `docs/ai-log/`.
 
 Checks (run from the repo root):
-- `grep -n "AI-generated" amipractical/final_assignment/*.cpp amipractical/final_assignment/*.hpp | wc -l` gives **48** (viewer.hpp 21, main.cpp 22, selftest.cpp 5, image_final_assignment.hpp 0).
-- `grep -n "CHANGED (final assignment)" amipractical/final_assignment/image_final_assignment.hpp` gives **7** lines (no other AI changes to that header).
+- `grep -n "AI-generated" amipractical/final_assignment/*.cpp amipractical/final_assignment/*.hpp | wc -l` gives **50** (viewer.hpp 21, main.cpp 22, selftest.cpp 7, image_final_assignment.hpp 0).
+- `grep -n "CHANGED (final assignment)" amipractical/final_assignment/image_final_assignment.hpp` gives **9** lines (no other AI changes to that header).
 
 ## Report caveats
 - The header pixdim is (2,1,1) with no qform/sform, which is implausible: the Subj1 brain mask spans 135x178x70 voxels, i.e. 270 mm along x at 2 mm. ml values = voxel count x header voxel volume (0.002 ml) and can be rescaled. The slice view has a "square pixels" checkbox (display only).

@@ -371,6 +371,7 @@ public:
     std::copy(rhs.data.begin(), rhs.data.end(), data.begin());
     std::copy(rhs.sizes.begin(), rhs.sizes.end(), sizes.begin());
     std::copy(rhs.strides.begin(), rhs.strides.end(), strides.begin());
+    components = rhs.components; // CHANGED (final assignment): copies lost the maxtree, maxtree_select then read past an empty vector
   }
 
   /** \brief assignment operator
@@ -399,6 +400,7 @@ public:
       std::copy(rhs.data.begin(), rhs.data.end(), data.begin());
       std::copy(rhs.sizes.begin(), rhs.sizes.end(), sizes.begin());
       std::copy(rhs.strides.begin(), rhs.strides.end(), strides.begin());
+      components = rhs.components; // CHANGED (final assignment): same as the copy constructor
 
     } // if this != rhs
 

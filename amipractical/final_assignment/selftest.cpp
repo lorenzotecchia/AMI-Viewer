@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iostream>
 #include <numeric>
+#include <optional>
 #include <set>
 #include <algorithm>
 
@@ -64,6 +65,13 @@ void test_maxtree_select_offset() {   // non-zero minimum and range >= levels ->
   auto both = viewer::maxtree_select(r, seedA, r.levels[6*10+6]); assert(std::count(both.begin(),both.end(),1)==9);
   auto all = viewer::maxtree_select(r, seedA, r.levels[0]); assert(std::count(all.begin(),all.end(),1)==100);
 }
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+void test_maxtree_result_copy() {   // main.cpp stores the result via optional::emplace, i.e. a copy: components must survive it
+  std::optional<viewer::MaxtreeResult> o;
+  o.emplace(viewer::run_maxtree(two_squares(), {256, 4}));
+  assert(!o->tree.getcomponents().empty());
+  auto selA = viewer::maxtree_select(*o, 22, o->levels[22]); assert(std::count(selA.begin(), selA.end(), 1) == 9);
+}
 void test_watershed() { viewer::WatershedParams p; p.sigma=0; p.gradient=false; p.levels=8;
   auto in = viewer::watershed_input(two_squares(), p); assert(*std::max_element(in.begin(),in.end())==7 && *std::min_element(in.begin(),in.end())==0);
   auto lab = viewer::run_watershed(two_squares(), p); std::set<int> u(lab.begin(),lab.end()); u.erase(0); assert(u.size()>=2);
@@ -71,6 +79,7 @@ void test_watershed() { viewer::WatershedParams p; p.sigma=0; p.gradient=false; 
   double m = means[lab[22]];   // basin of square A also holds flooded background, so use its own mean
   auto sel = viewer::select_basins(lab, means, m, m, {}); assert(sel[22] == 1);
   auto off = viewer::select_basins(lab, means, m, m, {lab[22]}); assert(off[22] == 0); }   // click-toggle removes it
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
 void test_watershed_gradient() { viewer::WatershedParams p; p.sigma=0; p.gradient=true; p.levels=16;
   auto lab = viewer::run_watershed(two_squares(), p);
   assert(lab[22] > 0 && lab[77] > 0 && lab[22] != lab[77] && lab[22] == lab[23]); }
@@ -121,6 +130,7 @@ int main(int argc, char **argv) {
   test_slices();
   test_maxtree_select();
   test_maxtree_select_offset();
+  test_maxtree_result_copy();
   test_quant_level();
   test_watershed();
   test_watershed_gradient();
