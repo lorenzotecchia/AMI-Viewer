@@ -1,3 +1,5 @@
 amipractical/hello
 amipractical/week*
 amipractical/final_assignment/build/
+amipractical/final_assignment/build-asan/
+outputs/
