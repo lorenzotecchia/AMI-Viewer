@@ -65,6 +65,23 @@ void test_watershed() { viewer::WatershedParams p; p.sigma=0; p.gradient=false; 
 void test_noise_and_oom() { assert((viewer::noise_map({5,3},{4,3}) == std::vector<int>{1,0}));
   assert(viewer::guarded([]{ throw std::bad_alloc(); }) == "out of memory, lower levels"); assert(viewer::guarded([]{}).empty()); }
 
+void test_raster() { std::vector<int> m(100*100, 0);
+  viewer::Annotation c{viewer::Annotation::Circle, 2, 0, {{50,50},{60,50}}};
+  size_t n = viewer::rasterize(c, 100, 100, 1, m); assert(std::abs((double)n - M_PI*100) < 0.05*M_PI*100);
+  viewer::Annotation sq{viewer::Annotation::Freehand, 2, 0, {{10,10},{20,10},{20,20},{10,20}}}; assert(std::abs((int)viewer::rasterize(sq,100,100,2,m) - 100) <= 10);
+  viewer::Annotation bad{viewer::Annotation::Freehand, 2, 0, {{1,1},{5,5}}}; assert(viewer::rasterize(bad,100,100,3,m) == 0);   // Review Focus 5
+  viewer::Annotation zero{viewer::Annotation::Circle, 2, 0, {{5,5},{5,5}}}; assert(viewer::rasterize(zero,100,100,4,m) <= 1);
+  auto st = viewer::roi_stats(m, 9, std::vector<int>(m.size(), 7), 1.0); assert(st.n == 0 && st.area_mm2 == 0 && st.mean == 0);
+  auto s1 = viewer::roi_stats(m, 1, std::vector<int>(m.size(), 7), 0.5); assert(s1.mean == 7 && s1.std == 0 && s1.area_mm2 == 0.5*s1.n);
+  viewer::Annotation off{viewer::Annotation::Circle, 2, 0, {{-5,-5},{5,-5}}}; viewer::rasterize(off, 100, 100, 5, m);   // partly outside: must not write out of range
+  viewer::Annotation ar{viewer::Annotation::Arrow, 2, 0, {{20,80},{40,80}}}; assert(viewer::rasterize(ar, 100, 100, 6, m) >= 20); }
+void test_display_png() { assert(viewer::label_color(0)[3] == 0 && viewer::label_color(5) == viewer::label_color(5));
+  auto rgba = viewer::to_rgba({0, 50, 100}, 0, 100); assert(rgba.size() == 12 && rgba[0] == 0 && rgba[8] == 255 && rgba[3] == 255);
+  std::vector<uint8_t> px = {10, 20, 30, 255}; viewer::blend(px, {0}, 0.5f); assert(px[0] == 10);   // label 0 leaves pixel unchanged
+  viewer::blend(px, {5}, 1.0f); assert(px[0] == viewer::label_color(5)[0]);
+  assert(viewer::save_png("/tmp/amip_selftest.png", rgba, 3, 1));
+  std::vector<unsigned char> out; unsigned w, h; assert(lodepng::decode(out, w, h, "/tmp/amip_selftest.png") == 0 && w == 3 && h == 1); }
+
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
 // selftest --real <datadir>: maxtree on axial slice 43 of Subj1, centre seed, L = level-20, Dice vs Subj1Brain
 int real_run(const std::string &dir) {
@@ -90,5 +107,7 @@ int main(int argc, char **argv) {
   test_maxtree_select_offset();
   test_watershed();
   test_noise_and_oom();
+  test_raster();
+  test_display_png();
   std::cout << "ALL OK\n";
 }

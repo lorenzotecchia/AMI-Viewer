@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstddef>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <new>
@@ -196,6 +197,97 @@ inline std::vector<int> noise_map(const std::vector<int> &raw, const std::vector
 template <class F> std::string guarded(F f) {
   try { f(); } catch (const std::bad_alloc &) { return "out of memory, lower levels"; }
   return "";
+}
+
+struct Annotation { enum Type { Circle, Arrow, Freehand } type; int axis; size_t slice; std::vector<std::array<float,2>> pts; };
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+// Pixel (i,j) has its centre at (i+0.5, j+0.5); pixels outside the image are skipped. Returns pixels set.
+inline size_t rasterize(const Annotation &a, size_t nu, size_t nv, int label, std::vector<int> &mask) {
+  if (mask.size() < nu * nv) return 0;
+  size_t n = 0;
+  auto set = [&](long i, long j) { if (i >= 0 && j >= 0 && (size_t)i < nu && (size_t)j < nv) { mask[i + nu * j] = label; n++; } };
+  auto &p = a.pts;
+  if (a.type == Annotation::Circle && p.size() >= 2) {
+    float r2 = (p[1][0]-p[0][0])*(p[1][0]-p[0][0]) + (p[1][1]-p[0][1])*(p[1][1]-p[0][1]);
+    long r = (long)std::ceil(std::sqrt(r2));
+    for (long j = (long)std::floor(p[0][1]) - r; j <= (long)std::floor(p[0][1]) + r; j++)
+      for (long i = (long)std::floor(p[0][0]) - r; i <= (long)std::floor(p[0][0]) + r; i++) {
+        float dx = i + 0.5f - p[0][0], dy = j + 0.5f - p[0][1];
+        if (dx*dx + dy*dy <= r2) set(i, j);
+      }
+  } else if (a.type == Annotation::Freehand && p.size() >= 3) {
+    float x0 = p[0][0], x1 = x0, y0 = p[0][1], y1 = y0;
+    for (auto &q : p) { x0 = std::min(x0, q[0]); x1 = std::max(x1, q[0]); y0 = std::min(y0, q[1]); y1 = std::max(y1, q[1]); }
+    for (long j = std::max(0L, (long)std::floor(y0)); j <= std::min((long)nv - 1, (long)std::ceil(y1)); j++)
+      for (long i = std::max(0L, (long)std::floor(x0)); i <= std::min((long)nu - 1, (long)std::ceil(x1)); i++) {
+        float x = i + 0.5f, y = j + 0.5f; bool in = false;   // even-odd crossing test
+        for (size_t k = 0, m = p.size() - 1; k < p.size(); m = k++)
+          if ((p[k][1] > y) != (p[m][1] > y) && x < (p[m][0]-p[k][0]) * (y-p[k][1]) / (p[m][1]-p[k][1]) + p[k][0]) in = !in;
+        if (in) set(i, j);
+      }
+  } else if (a.type == Annotation::Arrow && p.size() >= 2) {
+    // shortcut: sampled lines (may set a pixel twice, counted twice), fine for 1-px strokes
+    auto line = [&](float ax, float ay, float bx, float by) {
+      int steps = (int)std::ceil(std::max(std::fabs(bx-ax), std::fabs(by-ay))) * 2 + 1;
+      for (int s = 0; s <= steps; s++) { float t = (float)s / steps; set((long)std::floor(ax + t*(bx-ax)), (long)std::floor(ay + t*(by-ay))); }
+    };
+    float dx = p[0][0]-p[1][0], dy = p[0][1]-p[1][1], len = std::sqrt(dx*dx + dy*dy), hl = std::min(10.0f, 0.3f*len);
+    line(p[0][0], p[0][1], p[1][0], p[1][1]);
+    if (len > 0) for (float ang : {0.5f, -0.5f}) {   // head strokes: tail direction rotated by +-0.5 rad
+      float c = std::cos(ang), s = std::sin(ang);
+      line(p[1][0], p[1][1], p[1][0] + hl/len*(dx*c - dy*s), p[1][1] + hl/len*(dx*s + dy*c));
+    }
+  }
+  return n;
+}
+
+struct RoiStats { double area_mm2, mean, std; size_t n; };
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+inline RoiStats roi_stats(const std::vector<int> &mask, int label, const std::vector<int> &intensity, double pixel_mm2) {
+  RoiStats r{0, 0, 0, 0};
+  size_t N = std::min(mask.size(), intensity.size());
+  double s = 0, s2 = 0;
+  for (size_t i = 0; i < N; i++) if (mask[i] == label) { r.n++; s += intensity[i]; s2 += (double)intensity[i] * intensity[i]; }
+  if (!r.n) return r;
+  r.area_mm2 = pixel_mm2 * r.n; r.mean = s / r.n;
+  r.std = std::sqrt(std::max(0.0, s2 / r.n - r.mean * r.mean));
+  return r;
+}
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+inline std::array<uint8_t,4> label_color(int label) {
+  if (label <= 0) return {0, 0, 0, 0};
+  uint32_t h = (uint32_t)label * 2654435761u;   // Knuth multiplicative hash
+  return {(uint8_t)(64 + (h >> 24) % 192), (uint8_t)(64 + (h >> 16 & 255) % 192), (uint8_t)(64 + (h >> 8 & 255) % 192), 255};
+}
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+// grey window: lo -> black, hi -> white
+inline std::vector<uint8_t> to_rgba(const std::vector<int> &v, int lo, int hi) {
+  std::vector<uint8_t> o(v.size() * 4);
+  double span = hi > lo ? hi - lo : 1;
+  for (size_t i = 0; i < v.size(); i++) {
+    uint8_t g = (uint8_t)std::lround(255 * std::min(1.0, std::max(0.0, (v[i] - lo) / span)));
+    o[4*i] = o[4*i+1] = o[4*i+2] = g; o[4*i+3] = 255;
+  }
+  return o;
+}
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+// alpha-blends label colours over rgba in place; label <= 0 untouched
+inline void blend(std::vector<uint8_t> &rgba, const std::vector<int> &labels, float alpha) {
+  for (size_t i = 0; i < labels.size() && 4*i+3 < rgba.size(); i++) {
+    if (labels[i] <= 0) continue;
+    auto c = label_color(labels[i]);
+    for (int k = 0; k < 3; k++) rgba[4*i+k] = (uint8_t)std::lround((1 - alpha) * rgba[4*i+k] + alpha * c[k]);
+  }
+}
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+inline bool save_png(const std::string &path, const std::vector<uint8_t> &rgba, unsigned w, unsigned h) {
+  return rgba.size() == (size_t)w * h * 4 && lodepng::encode(path, rgba, w, h, LCT_RGBA, 8) == 0;
 }
 
 } // namespace viewer

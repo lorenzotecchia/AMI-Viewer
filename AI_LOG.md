@@ -40,3 +40,6 @@ Task text: plan Task 3 (extract/insert slice, slice_index, run_maxtree + maxtree
 Limitation: `GetWatershedImage` inverts the data whenever `data[0] < max/2`, so which intensities form basins depends on the pixel at index 0 (a bright corner pixel suppresses the inversion). Kept as provided, not changed.
 
 Task 3 fix: `MaxtreeResult::levels` now holds the quantised component level (`components[label].level`), the scale `maxtree_select` compares L with. Added test_maxtree_select_offset. Files: viewer.hpp, selftest.cpp.
+
+### Task 4 (annotations, display helpers, PNG)
+Task text: plan Task 4 (Annotation + rasterize circle/freehand/arrow, roi_stats, label_color, to_rgba, blend, save_png; TDD tests test_raster/test_display_png). Files touched: amipractical/final_assignment/viewer.hpp, selftest.cpp, AI_LOG.md.
