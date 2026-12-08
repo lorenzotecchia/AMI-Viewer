@@ -46,6 +46,15 @@ void test_slices() { aip::imageNd<int> v({4,3,2}); auto &d=*v.getdata_ptr(); std
 void test_maxtree_select() { auto r = viewer::run_maxtree(two_squares(), {256, 4});
   auto selA = viewer::maxtree_select(r, 2*10+2, r.levels[2*10+2]); assert(std::count(selA.begin(),selA.end(),1)==9);
   auto bg = viewer::maxtree_select(r, 0, 1); assert(std::count(bg.begin(),bg.end(),1)==0); }   // background seed, L above bg -> empty
+void test_maxtree_select_offset() {   // non-zero minimum and range >= levels -> quantisation active
+  auto im = two_squares(); for (auto &v : *im.getdata_ptr()) v = v * 10 + 500;   // bg 500, B 1000, A 1500
+  auto r = viewer::run_maxtree(im, {64, 4});
+  size_t seedA = 2*10+2;
+  assert(r.levels[seedA] > r.levels[0]);
+  auto selA = viewer::maxtree_select(r, seedA, r.levels[seedA]); assert(std::count(selA.begin(),selA.end(),1)==9);
+  auto both = viewer::maxtree_select(r, seedA, r.levels[6*10+6]); assert(std::count(both.begin(),both.end(),1)==9);
+  auto all = viewer::maxtree_select(r, seedA, r.levels[0]); assert(std::count(all.begin(),all.end(),1)==100);
+}
 void test_watershed() { viewer::WatershedParams p; p.sigma=0; p.gradient=false; p.levels=8;
   auto in = viewer::watershed_input(two_squares(), p); assert(*std::max_element(in.begin(),in.end())==7 && *std::min_element(in.begin(),in.end())==0);
   auto lab = viewer::run_watershed(two_squares(), p); std::set<int> u(lab.begin(),lab.end()); u.erase(0); assert(u.size()>=2);
@@ -78,6 +87,7 @@ int main(int argc, char **argv) {
   test_csv();
   test_slices();
   test_maxtree_select();
+  test_maxtree_select_offset();
   test_watershed();
   test_noise_and_oom();
   std::cout << "ALL OK\n";

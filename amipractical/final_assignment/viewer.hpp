@@ -92,11 +92,14 @@ struct MaxtreeParams { int levels = 256; int connectivity = 4; };
 struct MaxtreeResult { aip::imageNd<int> tree; std::vector<int> labels, levels; };
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
-// tree: copy holding the components; labels: component id per pixel; levels: input intensity per pixel
+// tree: copy holding the components; labels: component id per pixel; levels: quantised component level per pixel (the scale L uses)
 inline MaxtreeResult run_maxtree(const aip::imageNd<int> &in, const MaxtreeParams &p) {
-  MaxtreeResult r{in, {}, *const_cast<aip::imageNd<int> &>(in).getdata_ptr()};
+  MaxtreeResult r{in, {}, {}};
   r.tree.getMaxtree(p.levels, char(p.connectivity), "Berger", false);
   r.labels = *r.tree.getdata_ptr();
+  auto &comps = r.tree.getcomponents();
+  r.levels.resize(r.labels.size());
+  for (size_t i = 0; i < r.labels.size(); i++) r.levels[i] = int(comps[r.labels[i]].level); // quantised scale, same as maxtree_select's L
   return r;
 }
 

@@ -38,3 +38,5 @@ Task text: plan Task 2 (Dice/Jaccard overlap, voxel volume in ml, append-only CS
 ### Task 3 (slice I/O, maxtree and watershed pipelines)
 Task text: plan Task 3 (extract/insert slice, slice_index, run_maxtree + maxtree_select, watershed_input/run_watershed, basin_means/select_basins, noise_map, guarded; `selftest --real <datadir>` branch). Files touched: amipractical/final_assignment/viewer.hpp, selftest.cpp, AI_LOG.md.
 Limitation: `GetWatershedImage` inverts the data whenever `data[0] < max/2`, so which intensities form basins depends on the pixel at index 0 (a bright corner pixel suppresses the inversion). Kept as provided, not changed.
+
+Task 3 fix: `MaxtreeResult::levels` now holds the quantised component level (`components[label].level`), the scale `maxtree_select` compares L with. Added test_maxtree_select_offset. Files: viewer.hpp, selftest.cpp.
