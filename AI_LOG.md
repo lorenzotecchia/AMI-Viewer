@@ -24,7 +24,6 @@ Files given to AI: Final_assignment_2026.pdf, amipractical/final_assignment/{mai
 - Execution: "subagent driven and the vm is at ssh amip"
 
 ### Later user messages
-- "subagent driven and the vm is at ssh amip" (sent again when implementation started; same text as the execution answer above)
 - "ok keep going" (sent twice)
 
 ### Generated documents
@@ -69,7 +68,13 @@ Files produced or changed by AI, with the grep counts used to check the markers:
 - `amipractical/final_assignment/viewer.hpp`: entirely AI-written (new file).
 - `amipractical/final_assignment/selftest.cpp`: entirely AI-written (new file).
 - `amipractical/final_assignment/CMakeLists.txt`: only the selftest target (`add_executable(selftest ...)`, its include, link and `-UNDEBUG` lines, about 6 lines). The rest is the provided file.
-- `amipractical/final_assignment/image_final_assignment.hpp`: only the lines marked `CHANGED (final assignment)` (7 marked lines: the `imageNd` strides/sizes fix, `getheader`/`getcomponents`, the `getMaxtree` components flag and header guard, and the `GetNNeigbours` dimy/dimz defaults). The rest is the provided file.
+- `amipractical/final_assignment/image_final_assignment.hpp`: only the 7 lines marked `CHANGED (final assignment)` (checked with grep). The rest is the provided file:
+  - line 348: `strides[0] = 1; // strides[0] was uninitialised/0, so data size was 0`
+  - line 351: `sizes[i - 1] = dims.begin()[i - 1]; // off-by-one read past dims`
+  - line 663: `// accessors needed by the viewer` (introduces the `getheader()` and `getcomponents()` accessors below it)
+  - line 1208: `const bool write_components = true` parameter of `getMaxtree`, marked `// optional components file`
+  - line 1421: `// header is NULL for slice images; file writing optional` (the components file is written only when `write_components && header != NULL`)
+  - lines 1589, 1590: `dimy`/`dimz` defaults in `GetNNeigbours`, `// avoid reading past dimensions[] for 1D/2D` and `// same, for 2D`
 - `.gitignore`: the `amipractical/final_assignment/build/` entry.
 - Documents: `docs/superpowers/specs/2026-12-08-amip-viewer-design.md`, `docs/superpowers/plans/2026-12-08-amip-viewer.md`, `AI_LOG.md`, `docs/ai-log/`.
 
