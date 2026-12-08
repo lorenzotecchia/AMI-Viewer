@@ -345,9 +345,10 @@ public:
 
     sizes.resize(dims.size());
     strides.resize(dims.size() + 1);
+    strides[0] = 1; // CHANGED (final assignment): strides[0] was uninitialised/0, so data size was 0
 
     for (size_t i = 1; i <= sizes.size(); i++) {
-      sizes[i - 1] = dims.begin()[i];
+      sizes[i - 1] = dims.begin()[i - 1]; // CHANGED (final assignment): off-by-one read past dims
       strides[i] = strides[i - 1] * sizes[i - 1];
     }
 
@@ -658,6 +659,10 @@ public:
    * return dimension given its index in sizes
    */
   size_t getsize(size_t s) { return sizes[s]; }
+
+  // CHANGED (final assignment): accessors needed by the viewer
+  nifti_image *getheader() { return header; }
+  std::vector<component> &getcomponents() { return components; }
 
   /** \brief getdatasize() - returns the number of intensities
    *
@@ -1199,7 +1204,8 @@ public:
    */
   bool getMaxtree(const level_t levels = UINT16_MAX,
                   const char connectivity = 6,
-                  const std::string method = "Berger") {
+                  const std::string method = "Berger",
+                  const bool write_components = true) { // CHANGED (final assignment): optional components file
 
     ////////////////////////////////////////////////////////////////////////////////
     //
@@ -1412,7 +1418,8 @@ public:
 
     } // if Berger method used
 
-    bool show_components = true;
+    // CHANGED (final assignment): header is NULL for slice images; file writing optional
+    bool show_components = write_components && header != NULL;
 
     if (show_components) {
 
@@ -1579,8 +1586,8 @@ public:
     }
 
     int dimx = dimensions[0];
-    int dimy = dimensions[1];
-    int dimz = dimensions[2];
+    int dimy = ndim > 1 ? dimensions[1] : 1; // CHANGED (final assignment): avoid reading past dimensions[] for 1D/2D
+    int dimz = ndim > 2 ? dimensions[2] : 1; // CHANGED (final assignment): same, for 2D
     int dimxy = dimx * dimy;
 
     // Test for out of range
