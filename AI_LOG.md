@@ -43,3 +43,6 @@ Task 3 fix: `MaxtreeResult::levels` now holds the quantised component level (`co
 
 ### Task 4 (annotations, display helpers, PNG)
 Task text: plan Task 4 (Annotation + rasterize circle/freehand/arrow, roi_stats, label_color, to_rgba, blend, save_png; TDD tests test_raster/test_display_png). Files touched: amipractical/final_assignment/viewer.hpp, selftest.cpp, AI_LOG.md.
+
+### Task 5 (ImGui application)
+Task text: plan Task 5 (replace the stock imgui demo in main.cpp with the viewer app: Data, Slice view, Mode, Evaluation, ROIs windows; maxtree / watershed / annotate modes; volume run, CSV, NIfTI/PNG export). Files touched: amipractical/final_assignment/main.cpp, AI_LOG.md. GUI checks are manual (run by the user in the VM desktop).
