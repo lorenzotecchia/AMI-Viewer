@@ -4,6 +4,13 @@
 - Claude Code with Claude Opus 5.5 (brainstorming, plan, and implementation by Claude subagents following the plan).
 - Build/test in the AMIP Vagrant VM over `ssh amip`.
 
+## Process
+- The design spec and the implementation plan were written by Claude Code (Claude Opus 5.5) from the user's prompt and design answers.
+- Each of the six tasks was implemented by a Claude subagent from its brief (plan text plus shared constraints). Implementers: Sonnet for Tasks 1, 3, 4, 5; Haiku for Tasks 2 and 6.
+- Each task was reviewed by separate Claude reviewer subagents (Sonnet; re-reviews after fix rounds were Haiku for Tasks 2, 3, 4 and Sonnet for Task 5), with fix rounds where the review found problems.
+- The controller (Claude Opus 5.5) wrote the briefs, recorded findings and rulings, and checked builds and selftests in the VM.
+- Full briefs, agent reports and the controller ledger (findings, fix rounds, rulings R2–R8) are in `docs/ai-log/`.
+
 ## Prompts
 
 ### Prompt 1 (brainstorming request)
@@ -15,6 +22,10 @@ Files given to AI: Final_assignment_2026.pdf, amipractical/final_assignment/{mai
 - Add-on: "1 and 3 plus we're leaving 2 in the plan for further development" (= quantitative evaluation + annotation tools; 3D reconstruction is future work)
 - Processing: "A: Slice live + volume" (live 2D slice processing plus a "Run on volume" button)
 - Execution: "subagent driven and the vm is at ssh amip"
+
+### Later user messages
+- "subagent driven and the vm is at ssh amip" (sent again when implementation started; same text as the execution answer above)
+- "ok keep going" (sent twice)
 
 ### Generated documents
 - Design: docs/superpowers/specs/2026-12-08-amip-viewer-design.md
@@ -48,3 +59,33 @@ Task text: plan Task 4 (Annotation + rasterize circle/freehand/arrow, roi_stats,
 Task text: plan Task 5 (replace the stock imgui demo in main.cpp with the viewer app: Data, Slice view, Mode, Evaluation, ROIs windows; maxtree / watershed / annotate modes; volume run, CSV, NIfTI/PNG export). Files touched: amipractical/final_assignment/main.cpp, AI_LOG.md. GUI checks are manual (run by the user in the VM desktop).
 
 Task 5 fix round 1: maxtree threshold is now an intensity T (raw units) converted per image with viewer::quant_level (mirrors getMaxtree integer quantisation), so slice and volume agree; the CSV `L` column holds T. Connectivity combos carry a tooltip: provided valid_neighbours rejects diagonals, so 8/26 behave like 4/6. Save NIfTI / annotations remove any older file first and check size > 0. Files: viewer.hpp, selftest.cpp, main.cpp.
+
+### Task 6 (report hand-off)
+Task text: plan Task 6 (complete this log: AI-generated code list with markers, full prompt history, future work; commit `docs: complete AI log`). Files touched: AI_LOG.md, docs/ai-log/ (new: task briefs 1-6, agent reports 1-5, shared constraints and the controller ledger, copied from the git-ignored AI workspace so the prompts given to the agents are in the repo).
+
+## AI-generated code
+Files produced or changed by AI, with the grep counts used to check the markers:
+- `amipractical/final_assignment/main.cpp`: entirely rewritten by AI. The GLFW/OpenGL/ImGui init, main loop and cleanup boilerplate comes from the ImGui example. AI-written functions are marked.
+- `amipractical/final_assignment/viewer.hpp`: entirely AI-written (new file).
+- `amipractical/final_assignment/selftest.cpp`: entirely AI-written (new file).
+- `amipractical/final_assignment/CMakeLists.txt`: only the selftest target (`add_executable(selftest ...)`, its include, link and `-UNDEBUG` lines, about 6 lines). The rest is the provided file.
+- `amipractical/final_assignment/image_final_assignment.hpp`: only the lines marked `CHANGED (final assignment)` (7 marked lines: the `imageNd` strides/sizes fix, `getheader`/`getcomponents`, the `getMaxtree` components flag and header guard, and the `GetNNeigbours` dimy/dimz defaults). The rest is the provided file.
+- `.gitignore`: the `amipractical/final_assignment/build/` entry.
+- Documents: `docs/superpowers/specs/2026-12-08-amip-viewer-design.md`, `docs/superpowers/plans/2026-12-08-amip-viewer.md`, `AI_LOG.md`, `docs/ai-log/`.
+
+Checks (run from the repo root):
+- `grep -n "AI-generated" amipractical/final_assignment/*.cpp amipractical/final_assignment/*.hpp | wc -l` gives **48** (viewer.hpp 21, main.cpp 22, selftest.cpp 5, image_final_assignment.hpp 0).
+- `grep -n "CHANGED (final assignment)" amipractical/final_assignment/image_final_assignment.hpp` gives **7** lines (no other AI changes to that header).
+
+## Future work
+- 3D surface reconstruction with raw OpenGL, in the spirit of HCP Workbench (surface meshes from the segmentation, rendered and viewable in 3D). Out of scope per the design spec; the delivered scope is the 2D slice viewer, maxtree/watershed processing, evaluation and annotation.
+- Manual GUI checks for Task 5 (seven checks, listed in `docs/ai-log/task-5-report.md`) were not run by the agents. The user runs them in the VM desktop.
+
+## Known limitations and deferred findings
+Recorded in `docs/ai-log/ledger.md` as deferred minor findings (not fixed):
+- Task 2: CSV header is skipped if the file exists but is empty; `voxel_ml` ignores `xyzt_units` and `pixdim <= 0` and has no test; the one-empty overlap case is untested; the test uses a /tmp path.
+- Task 3: `extract_slice` has no index bounds check (out-of-bounds read under NDEBUG); `guarded` does not catch `std::length_error`; `real_run` does not check that the files loaded; `insert_slice` silently ignores a bad size or index.
+- Task 4: `roi_stats` standard deviation is population std (the ROI table labels it "std (pop.)"); the circle loop is not clipped to the image and huge float-to-long casts are undefined on NaN; `blend` does not clamp alpha; no tests for a too-small mask, `to_rgba` with hi == lo, or a PNG pixel round-trip; `save_png` loses the failure reason. The shared-mask ROI staleness was handled in Task 5 (per-annotation scratch mask).
+- Task 5: `vol_valid` is not cleared on parameter change (stale volume Dice and save); the "running on volume..." message is never shown; `guarded` only catches `bad_alloc`, and unguarded copies remain; a corrupt `.nii.gz` still dereferences NULL, and the old ad/mask are kept after a failed load; the noise sigma redraws on every refresh (no fixed seed); the GL texture is not deleted; slice Dice shows 0.000 before a seed is set (no hint); output paths (`results.csv`, default output names) are relative to the working directory; toggled basins are slice-local (the status should say so); `fs::remove` error code ignored on save; threshold T is kept (clamped) on input switch; the volume result is not invalidated when T moves.
+- Volume maxtree at high levels can be killed by the OOM killer rather than raising `bad_alloc`, and the volume run blocks the UI while it runs.
+- Known limitations of the provided code (diagonal connectivity, watershed inversion depending on `data[0]`) are listed above under "Changes to provided code" and "Task 3".
