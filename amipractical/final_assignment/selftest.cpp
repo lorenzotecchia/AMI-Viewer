@@ -6,6 +6,9 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <numeric>
+#include <set>
+#include <algorithm>
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
 void test_ctor() { aip::imageNd<int> im({4, 3, 1}); assert(im.getdata_ptr()->size() == 12); assert(im.getsize(0) == 4 && im.getsize(1) == 3); }
@@ -30,11 +33,52 @@ void test_csv() { auto p = "/tmp/amip_selftest.csv"; std::remove(p); assert(view
   std::ifstream f(p); std::string all((std::istreambuf_iterator<char>(f)), {}); assert(all == "a,b\n1,2\n3,4\n");
   assert(!viewer::append_csv("/nonexistent_dir/x.csv", "a", "1")); } // open failure reported, not silent
 
-int main() {
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+aip::imageNd<int> two_squares() { aip::imageNd<int> im({10,10,1}); auto &d=*im.getdata_ptr();
+  for (int y=1;y<4;y++) for (int x=1;x<4;x++) d[y*10+x]=100;   // square A (9 px)
+  for (int y=6;y<9;y++) for (int x=6;x<9;x++) d[y*10+x]=50;    // square B (9 px)
+  return im; }
+void test_slices() { aip::imageNd<int> v({4,3,2}); auto &d=*v.getdata_ptr(); std::iota(d.begin(),d.end(),0);
+  auto s = viewer::extract_slice(v, 2, 1); assert(s.getsize(0)==4 && s.getsize(1)==3 && (*s.getdata_ptr())[0]==12);
+  auto c = viewer::extract_slice(v, 0, 3); assert(c.getsize(0)==3 && c.getsize(1)==2 && (*c.getdata_ptr())[1]==7);
+  viewer::insert_slice(v, 2, 0, std::vector<int>(12, -1)); assert(d[0]==-1 && d[11]==-1 && d[12]==12);
+  size_t i; assert(!viewer::slice_index(4,3,-0.5f,1,i) && !viewer::slice_index(4,3,4.0f,0,i) && viewer::slice_index(4,3,1.2f,2.7f,i) && i==9); }
+void test_maxtree_select() { auto r = viewer::run_maxtree(two_squares(), {256, 4});
+  auto selA = viewer::maxtree_select(r, 2*10+2, r.levels[2*10+2]); assert(std::count(selA.begin(),selA.end(),1)==9);
+  auto bg = viewer::maxtree_select(r, 0, 1); assert(std::count(bg.begin(),bg.end(),1)==0); }   // background seed, L above bg -> empty
+void test_watershed() { viewer::WatershedParams p; p.sigma=0; p.gradient=false; p.levels=8;
+  auto in = viewer::watershed_input(two_squares(), p); assert(*std::max_element(in.begin(),in.end())==7 && *std::min_element(in.begin(),in.end())==0);
+  auto lab = viewer::run_watershed(two_squares(), p); std::set<int> u(lab.begin(),lab.end()); u.erase(0); assert(u.size()>=2);
+  auto means = viewer::basin_means(lab, *two_squares().getdata_ptr());
+  double m = means[lab[22]];   // basin of square A also holds flooded background, so use its own mean
+  auto sel = viewer::select_basins(lab, means, m, m, {}); assert(sel[22] == 1);
+  auto off = viewer::select_basins(lab, means, m, m, {lab[22]}); assert(off[22] == 0); }   // click-toggle removes it
+void test_noise_and_oom() { assert((viewer::noise_map({5,3},{4,3}) == std::vector<int>{1,0}));
+  assert(viewer::guarded([]{ throw std::bad_alloc(); }) == "out of memory, lower levels"); assert(viewer::guarded([]{}).empty()); }
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+// selftest --real <datadir>: maxtree on axial slice 43 of Subj1, centre seed, L = level-20, Dice vs Subj1Brain
+int real_run(const std::string &dir) {
+  aip::imageNd<int> v(dir + "/Subj1.nii.gz"), b(dir + "/Subj1Brain.nii.gz");
+  auto s = viewer::extract_slice(v, 2, 43), m = viewer::extract_slice(b, 2, 43);
+  auto r = viewer::run_maxtree(s, {256, 4});
+  size_t seed = s.getsize(0) / 2 + s.getsize(0) * (s.getsize(1) / 2);
+  auto sel = viewer::maxtree_select(r, seed, long(r.levels[seed]) - 20);
+  auto o = viewer::overlap(sel, *m.getdata_ptr());
+  std::cout << "real: seed level " << r.levels[seed] << " nseg " << o.nseg << " nref " << o.nref << " Dice " << o.dice << "\n";
+  return 0;
+}
+
+int main(int argc, char **argv) {
+  if (argc > 2 && std::string(argv[1]) == "--real") return real_run(argv[2]);
   test_ctor();
   test_maxtree_no_header();
   test_watershed_2d();
   test_overlap();
   test_csv();
+  test_slices();
+  test_maxtree_select();
+  test_watershed();
+  test_noise_and_oom();
   std::cout << "ALL OK\n";
 }

@@ -34,3 +34,7 @@ Task text: plan Task 1. Files touched: amipractical/final_assignment/image_final
 
 ### Task 2 (evaluation metrics and CSV)
 Task text: plan Task 2 (Dice/Jaccard overlap, voxel volume in ml, append-only CSV log; TDD tests in selftest). Files touched: amipractical/final_assignment/viewer.hpp (new), selftest.cpp, CMakeLists.txt (viewer.hpp added to selftest sources), AI_LOG.md.
+
+### Task 3 (slice I/O, maxtree and watershed pipelines)
+Task text: plan Task 3 (extract/insert slice, slice_index, run_maxtree + maxtree_select, watershed_input/run_watershed, basin_means/select_basins, noise_map, guarded; `selftest --real <datadir>` branch). Files touched: amipractical/final_assignment/viewer.hpp, selftest.cpp, AI_LOG.md.
+Limitation: `GetWatershedImage` inverts the data whenever `data[0] < max/2`, so which intensities form basins depends on the pixel at index 0 (a bright corner pixel suppresses the inversion). Kept as provided, not changed.
