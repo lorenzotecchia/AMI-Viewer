@@ -26,17 +26,17 @@ struct App {
   std::string dir, name, status = "pick a subject in the Data window and press Load";
   std::vector<std::string> files; int file_sel = 0;
   std::optional<aip::imageNd<int>> raw, ad, mask;
-  int raw_min = 0, raw_max = 1;
+  int raw_min = 0, raw_max = 1, ad_min = 0, ad_max = 1;
 
   int axis = 2, slice = 0, input = 0;   // axis 0 sagittal, 1 coronal, 2 axial; input 0 raw, 1 AD
   View view = V_Orig; Mode mode = M_Maxtree; float alpha = 0.4f;
 
-  MaxtreeParams mtp{256, 4}; int conn3 = 6; int L = -1;
+  MaxtreeParams mtp{256, 4}; int conn3 = 6; int T = 0;   // T: maxtree threshold, raw intensity units
   float ws_sigma = 1.0f, ws_noise = 0.0f; bool ws_grad = true; int ws_levels = 16, lo = 0, hi = 1;
   bool has_seed = false; size_t seed = 0; std::set<int> toggled;
 
   // slice-level processing results
-  std::optional<MaxtreeResult> mt; int mt_max = 1;
+  std::optional<MaxtreeResult> mt; int mt_max = 1, sl_min = 0, sl_max = 1;   // quantised max level; min/max of the slice input
   std::vector<int> ws_labels, raw_sl, ad_sl;
   std::vector<double> ws_means;
   std::vector<uint8_t> sel; Overlap ov{0, 0, 0, 0, 0}; bool ov_ok = false;
@@ -57,6 +57,7 @@ struct App {
 };
 
 static const char *kAxisNames[3] = {"sagittal", "coronal", "axial"};
+static const char *kConnNote = "provided valid_neighbours rejects diagonals: 8/26 behave like 4/6 (see AI_LOG)";
 static const char *kToolNames[3] = {"Circle", "Arrow", "Freehand"};
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
@@ -121,9 +122,11 @@ static void load_subject(App &a) {
   a.status += a.ad ? ", AD" : ", no AD"; a.status += a.mask ? ", mask" : ", no mask";
   auto mm = std::minmax_element(a.raw->getdata_ptr()->begin(), a.raw->getdata_ptr()->end());
   a.raw_min = *mm.first; a.raw_max = std::max(*mm.second, a.raw_min + 1);
+  a.ad_min = a.raw_min; a.ad_max = a.raw_max;
+  if (a.ad) { auto am = std::minmax_element(a.ad->getdata_ptr()->begin(), a.ad->getdata_ptr()->end()); a.ad_min = *am.first; a.ad_max = std::max(*am.second, a.ad_min + 1); }
   a.lo = a.raw_min + (a.raw_max - a.raw_min) / 4; a.hi = a.raw_max;
   a.has_seed = false; a.toggled.clear(); a.mt.reset(); a.ws_labels.clear(); a.vol_valid = false;
-  a.anns.clear(); a.rois.clear(); a.drawing = false; a.L = -1; a.view = V_Orig; a.input = 0;
+  a.anns.clear(); a.rois.clear(); a.drawing = false; a.T = a.lo; a.view = V_Orig; a.input = 0;
   a.slice = (int)a.raw->getsize(a.axis) / 2;
   dirty_all(a);
 }
@@ -158,8 +161,8 @@ static void refresh(App &a) {
       if (a.mode == M_Maxtree) {
         a.mt.emplace(run_maxtree(in, a.mtp));
         a.mt_max = std::max(1, *std::max_element(a.mt->levels.begin(), a.mt->levels.end()));
-        if (a.L < 0) a.L = a.mt_max / 4;
-        a.L = std::min(a.L, a.mt_max);
+        auto mm = std::minmax_element(in.getdata_ptr()->begin(), in.getdata_ptr()->end());
+        a.sl_min = *mm.first; a.sl_max = *mm.second;
       } else {
         WatershedParams p{a.ws_sigma, a.ws_grad, a.ws_levels, a.ws_noise};
         a.ws_labels = run_watershed(in, p);
@@ -171,7 +174,7 @@ static void refresh(App &a) {
 
   if (a.proc_dirty || a.sel_dirty) {
     a.sel.assign(nu * nv, 0);
-    if (a.mode == M_Maxtree && a.mt && a.has_seed) a.sel = maxtree_select(*a.mt, a.seed, a.L);
+    if (a.mode == M_Maxtree && a.mt && a.has_seed) a.sel = maxtree_select(*a.mt, a.seed, quant_level(a.T, a.sl_min, a.sl_max, a.mtp.levels));
     if (a.mode == M_Watershed && !a.ws_labels.empty()) a.sel = select_basins(a.ws_labels, a.ws_means, a.lo, a.hi, a.toggled);
     a.ov_ok = a.mask && a.mode != M_Annotate;
     if (a.ov_ok) a.ov = overlap(a.sel, *extract_slice(*a.mask, a.axis, a.slice).getdata_ptr());
@@ -208,7 +211,7 @@ static std::string csv_row_for(const App &a) {
   bool mt = a.mode == M_Maxtree;
   s << a.name << ',' << (mt ? "maxtree" : "watershed") << ','
     << (a.input ? "AD" : "raw") << ',' << (mt ? std::to_string(a.mtp.levels) : "") << ',' << (mt ? std::to_string(a.conn3) : "") << ','
-    << (mt ? std::to_string(a.L) : "") << ',' << (mt ? "" : std::to_string(a.ws_sigma)) << ',' << (mt ? "" : std::to_string((int)a.ws_grad)) << ','
+    << (mt ? std::to_string(a.T) : "") << ',' << (mt ? "" : std::to_string(a.ws_sigma)) << ',' << (mt ? "" : std::to_string((int)a.ws_grad)) << ','
     << (mt ? "" : std::to_string(a.ws_levels)) << ',' << (mt ? "" : std::to_string(a.ws_noise)) << ','
     << (mt ? "" : std::to_string(a.lo)) << ',' << (mt ? "" : std::to_string(a.hi)) << ',';
   if (a.vol_has_ref) s << a.vol_ov.dice << ',' << a.vol_ov.jaccard << ','; else s << "NA,NA,";
@@ -233,7 +236,8 @@ static void run_volume(App &a) {
       size_t n0 = a.raw->getsize(0), n1 = a.raw->getsize(1);
       MaxtreeParams p{a.mtp.levels, a.conn3};
       MaxtreeResult r = run_maxtree(src, p);
-      sel = maxtree_select(r, c[0] + n0 * (c[1] + n1 * c[2]), a.L);
+      auto vm = std::minmax_element(src.getdata_ptr()->begin(), src.getdata_ptr()->end());   // volume's own min/max, as getMaxtree uses
+      sel = maxtree_select(r, c[0] + n0 * (c[1] + n1 * c[2]), quant_level(a.T, *vm.first, *vm.second, p.levels));
       labels = r.labels; levels = r.levels;
     } else {
       WatershedParams p{a.ws_sigma, a.ws_grad, a.ws_levels, a.ws_noise};
@@ -261,8 +265,9 @@ static void save_volume(App &a, const std::vector<int> &d, const std::string &pa
   aip::imageNd<int> out(*a.raw);
   *out.getdata_ptr() = d;
   out.setNIIdatatype(NIFTI_TYPE_INT32);
+  std::error_code ec; fs::remove(path, ec);   // so an older file cannot make a failed write look like success
   out.saveNII(path);
-  a.status = fs::exists(path) ? "saved " + path : "save failed: " + path;
+  a.status = (fs::exists(path, ec) && fs::file_size(path, ec) > 0) ? "saved " + path : "save failed: " + path;
 }
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
@@ -306,9 +311,13 @@ static void draw_mode_window(App &a) {
     bool c = ImGui::SliderInt("levels", &a.mtp.levels, 2, 4096, "%d", ImGuiSliderFlags_AlwaysClamp);
     int c2 = a.mtp.connectivity == 8, c3 = a.conn3 == 26;
     if (ImGui::Combo("slice connectivity", &c2, "4\0" "8\0")) { a.mtp.connectivity = c2 ? 8 : 4; c = true; }
-    if (ImGui::Combo("volume connectivity", &c3, "6\0" "26\0")) a.conn3 = c3 ? 26 : 6;   // 26 behaves like 6 (provided code limitation)
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kConnNote);
+    if (ImGui::Combo("volume connectivity", &c3, "6\0" "26\0")) a.conn3 = c3 ? 26 : 6;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kConnNote);
     if (c) dirty_all(a);
-    if (ImGui::SliderInt("L", &a.L, 0, a.mt_max, "%d", ImGuiSliderFlags_AlwaysClamp)) a.sel_dirty = a.img_dirty = true;
+    int tmin = a.input == 1 && a.ad ? a.ad_min : a.raw_min, tmax = a.input == 1 && a.ad ? a.ad_max : a.raw_max;
+    a.T = std::min(std::max(a.T, tmin), tmax);
+    if (ImGui::SliderInt("threshold (intensity)", &a.T, tmin, tmax, "%d", ImGuiSliderFlags_AlwaysClamp)) a.sel_dirty = a.img_dirty = true;
     ImGui::TextWrapped("%s", a.has_seed ? "seed set (click in the slice to move it)" : "click in the slice to set the seed");
   } else if (a.mode == M_Watershed) {
     bool c = ImGui::SliderFloat("sigma", &a.ws_sigma, 0.0f, 3.0f);
@@ -479,8 +488,9 @@ static void save_annotations(App &a) {
     insert_slice(out, a.anns[i].axis, a.anns[i].slice, m);
   }
   out.setNIIdatatype(NIFTI_TYPE_INT32);
+  std::error_code ec; fs::remove(a.ann_nii, ec);
   out.saveNII(a.ann_nii);
-  a.status = fs::exists(a.ann_nii) ? std::string("saved ") + a.ann_nii : std::string("save failed: ") + a.ann_nii;
+  a.status = (fs::exists(a.ann_nii, ec) && fs::file_size(a.ann_nii, ec) > 0) ? std::string("saved ") + a.ann_nii : std::string("save failed: ") + a.ann_nii;
 }
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md

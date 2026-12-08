@@ -105,6 +105,15 @@ inline MaxtreeResult run_maxtree(const aip::imageNd<int> &in, const MaxtreeParam
 }
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
+// quantised level of intensity v, mirroring getMaxtree's integer path (v clamped to [mn,mx])
+inline long quant_level(long v, long mn, long mx, long levels) {
+  v = std::min(std::max(v, mn), mx);
+  if (mx - mn < levels) return v - mn;
+  float factor = static_cast<float>(mx - mn) / levels;
+  return (long)((v - mn) / factor);
+}
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
 // climb from the seed's component while the ancestor's level >= L; 0/1 mask of the component
 inline std::vector<uint8_t> maxtree_select(MaxtreeResult &r, size_t seed, long L) {
   std::vector<uint8_t> sel(r.labels.size(), 0);

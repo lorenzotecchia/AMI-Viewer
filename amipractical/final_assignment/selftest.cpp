@@ -46,6 +46,14 @@ void test_slices() { aip::imageNd<int> v({4,3,2}); auto &d=*v.getdata_ptr(); std
 void test_maxtree_select() { auto r = viewer::run_maxtree(two_squares(), {256, 4});
   auto selA = viewer::maxtree_select(r, 2*10+2, r.levels[2*10+2]); assert(std::count(selA.begin(),selA.end(),1)==9);
   auto bg = viewer::maxtree_select(r, 0, 1); assert(std::count(bg.begin(),bg.end(),1)==0); }   // background seed, L above bg -> empty
+void test_quant_level() {
+  assert(viewer::quant_level(150, 100, 200, 256) == 50);              // range < levels: v - mn
+  assert(viewer::quant_level(600, 0, 1000, 100) == 60);               // (v-mn)/(1000/100)
+  assert(viewer::quant_level(-5, 0, 1000, 100) == 0 && viewer::quant_level(2000, 0, 1000, 100) == 100);  // clamped
+  auto im = two_squares(); for (auto &v : *im.getdata_ptr()) v = v * 10 + 500;   // range 1000 >= levels 64
+  auto r = viewer::run_maxtree(im, {64, 4});
+  auto selA = viewer::maxtree_select(r, 22, viewer::quant_level(1500, 500, 1500, 64)); assert(std::count(selA.begin(), selA.end(), 1) == 9);
+}
 void test_maxtree_select_offset() {   // non-zero minimum and range >= levels -> quantisation active
   auto im = two_squares(); for (auto &v : *im.getdata_ptr()) v = v * 10 + 500;   // bg 500, B 1000, A 1500
   auto r = viewer::run_maxtree(im, {64, 4});
@@ -109,6 +117,7 @@ int main(int argc, char **argv) {
   test_slices();
   test_maxtree_select();
   test_maxtree_select_offset();
+  test_quant_level();
   test_watershed();
   test_noise_and_oom();
   test_raster();

@@ -46,3 +46,5 @@ Task text: plan Task 4 (Annotation + rasterize circle/freehand/arrow, roi_stats,
 
 ### Task 5 (ImGui application)
 Task text: plan Task 5 (replace the stock imgui demo in main.cpp with the viewer app: Data, Slice view, Mode, Evaluation, ROIs windows; maxtree / watershed / annotate modes; volume run, CSV, NIfTI/PNG export). Files touched: amipractical/final_assignment/main.cpp, AI_LOG.md. GUI checks are manual (run by the user in the VM desktop).
+
+Task 5 fix round 1: maxtree threshold is now an intensity T (raw units) converted per image with viewer::quant_level (mirrors getMaxtree integer quantisation), so slice and volume agree; the CSV `L` column holds T. Connectivity combos carry a tooltip: provided valid_neighbours rejects diagonals, so 8/26 behave like 4/6. Save NIfTI / annotations remove any older file first and check size > 0. Files: viewer.hpp, selftest.cpp, main.cpp.
