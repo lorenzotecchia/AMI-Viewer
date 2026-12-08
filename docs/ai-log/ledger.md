@@ -73,3 +73,18 @@ Task 5: complete (commits 5f14dd9..c828b2a, review clean; manual GUI checks pend
 Task 5: minor (deferred): fs::remove ec ignored in save; T kept (clamped) on input switch; vol result not invalidated when T moves.
 BASE T6: c828b2a
 Ruling R8 (T6): commit task briefs, reports, constraints and ledger into docs/ai-log/ — assignment requires reporting all prompts/files given to AI and the workspace is git-ignored — cost if wrong: extra docs in repo, removable. T6 implementer a80705016a0cea89a (haiku)
+T6 implementer DONE 0efeac9 (concern: docs/ai-log contains absolute local paths with macOS username → tell user)
+T6 reviewer a8165616401670dfe (haiku)
+T6 review: Needs fixes — Important: AI_LOG header-change description doesn't match the 7 CHANGED markers. Controller check: prompt text verbatim OK; but "sent again" bullet is wrong (user sent ssh amip message once). Fix round 1 → a80705016a0cea89a (FIX_BASE 0efeac9).
+Task 6: minor (deferred): "(not fixed)" heading vs per-annotation scratch mask already handled in T5; near-duplicate limitation headings; absolute paths with macOS username in docs/ai-log and AI_LOG (user decides); OOM/UI-block items listed though not ledger minors.
+Ruling R9 (T6 fix round 1 re-review): controller verified the 9-line docs-only diff directly (both findings addressed: duplicate bullet removed; 7 CHANGED lines listed by line+marker) instead of dispatching a re-reviewer — diff is two doc bullets, no code — cost if wrong: a doc inaccuracy, caught by the final review.
+Task 6: fix round 1/5 (2 addressed, 0 open; commits 0efeac9..9e47be9)
+Task 6: complete (commits c828b2a..9e47be9, review clean)
+Final review: a9dec77ac834552dc (opus) on review-final-code-3bf4a46..9e47be9.diff
+Final review: With fixes — I1 gradient watershed always inverted; I2 header pixdim (2,1,1) implausible (display aspect + ml); I3 Run on volume freezes w/o feedback; I4 volume numbers don't show their params; I5 "free AI" compliance not recorded. Minors triaged (see fix wave list).
+Ruling R10 (I1): in run_watershed with gradient on, set data[0] = levels-1 before GetWatershedImage so the provided data[0]<max/2 inversion doesn't fire; logged as a workaround of provided-code behaviour, with a test — the gradient checkbox must mean "flood from low gradient" — cost if wrong: one corner pixel altered.
+Ruling R11 (I2): no change to voxel_ml (spec: from pixdim); add a "square pixels" display checkbox (default off = header pixdim) and document the pixdim caveat + ml = voxels × header voxel volume in AI_LOG for the report — spec silent on display aspect; data headers lack qform/sform — cost if wrong: report caveat wording.
+Ruling R12 (I5): AI_LOG records "Claude Code (Claude Opus 5.5) used; compliance with the brief's 'free AI' rule pending supervisor confirmation" — never claim approval that hasn't happened; the user must ask the supervisor — cost if wrong: none.
+Ruling R13 (minors pulled into the fix wave because they are cheap and demo-visible): dims() after axis combo; quant_level returns levels+1 when T>mx (select nothing); skip zero-size annotations from single clicks; alpha slider AlwaysClamp; AI_LOG process/model/R-list accuracy + add final review + copy task-6 report and refreshed ledger. Left as report caveats: noise view doesn't show added noise, relative output paths, provided-code destructor leak, non-reproducible noise rows.
+FIX_BASE final: 9e47be9
+Final fix wave agent a20f6dea8a3f5f014 (sonnet), brief final-fix-brief.md

@@ -2,14 +2,16 @@
 
 ## Tools used
 - Claude Code with Claude Opus 5.5 (brainstorming, plan, and implementation by Claude subagents following the plan).
+- Claude Code (Claude Opus 5.5, plus Sonnet/Haiku subagents) was used. The brief says "only free AI": compliance is PENDING confirmation by the supervisor (to be asked by the student before submission).
 - Build/test in the AMIP Vagrant VM over `ssh amip`.
 
 ## Process
 - The design spec and the implementation plan were written by Claude Code (Claude Opus 5.5) from the user's prompt and design answers.
-- Each of the six tasks was implemented by a Claude subagent from its brief (plan text plus shared constraints). Implementers: Sonnet for Tasks 1, 3, 4, 5; Haiku for Tasks 2 and 6.
-- Each task was reviewed by separate Claude reviewer subagents (Sonnet; re-reviews after fix rounds were Haiku for Tasks 2, 3, 4 and Sonnet for Task 5), with fix rounds where the review found problems.
+- Each of the six tasks was implemented by a Claude subagent from its brief (plan text plus shared constraints). Implementers: Sonnet (Tasks 1, 3, 4, 5) and Haiku (Tasks 2, 6).
+- Task reviewers: Sonnet (Tasks 1-5) and Haiku (Task 6). Re-reviewers after fix rounds: Haiku (Tasks 2, 3, 4) and Sonnet (Task 5); the Task 6 re-review was done by the controller (R9).
+- The final whole-branch review was done by Opus; the final fix wave by Sonnet (`docs/ai-log/final-fix-brief.md`).
 - The controller (Claude Opus 5.5) wrote the briefs, recorded findings and rulings, and checked builds and selftests in the VM.
-- Full briefs, agent reports and the controller ledger (findings, fix rounds, rulings R2–R8) are in `docs/ai-log/`.
+- Full briefs, agent reports and the controller ledger (findings, fix rounds, rulings R1-R13) are in `docs/ai-log/`.
 
 ## Prompts
 
@@ -82,6 +84,15 @@ Checks (run from the repo root):
 - `grep -n "AI-generated" amipractical/final_assignment/*.cpp amipractical/final_assignment/*.hpp | wc -l` gives **48** (viewer.hpp 21, main.cpp 22, selftest.cpp 5, image_final_assignment.hpp 0).
 - `grep -n "CHANGED (final assignment)" amipractical/final_assignment/image_final_assignment.hpp` gives **7** lines (no other AI changes to that header).
 
+## Report caveats
+- The header pixdim is (2,1,1) with no qform/sform, which is implausible: the Subj1 brain mask spans 135x178x70 voxels, i.e. 270 mm along x at 2 mm. ml values = voxel count x header voxel volume (0.002 ml) and can be rescaled. The slice view has a "square pixels" checkbox (display only).
+- Gradient-mode watershed uses the corner-pixel workaround (data[0] set to levels-1 so the provided GetWatershedImage does not invert).
+- The noise view shows raw - AD only; it does not show the added Rician noise (spec deviation).
+- Noise-sigma runs are not reproducible (no fixed seed).
+- Outputs (results.csv, NIfTI, PNG) are written relative to the working directory.
+- The provided imageNd destructor frees the header with free(), leaking NIfTI data buffers (about 69 MB per Pat load), so restart between heavy runs.
+- Volume maxtree on Pat (11.5M voxels) may be killed by the Linux OOM killer instead of raising bad_alloc.
+
 ## Future work
 - 3D surface reconstruction with raw OpenGL, in the spirit of HCP Workbench (surface meshes from the segmentation, rendered and viewable in 3D). Out of scope per the design spec; the delivered scope is the 2D slice viewer, maxtree/watershed processing, evaluation and annotation.
 - Manual GUI checks for Task 5 (seven checks, listed in `docs/ai-log/task-5-report.md`) were not run by the agents. The user runs them in the VM desktop.
@@ -91,6 +102,6 @@ Recorded in `docs/ai-log/ledger.md` as deferred minor findings (not fixed):
 - Task 2: CSV header is skipped if the file exists but is empty; `voxel_ml` ignores `xyzt_units` and `pixdim <= 0` and has no test; the one-empty overlap case is untested; the test uses a /tmp path.
 - Task 3: `extract_slice` has no index bounds check (out-of-bounds read under NDEBUG); `guarded` does not catch `std::length_error`; `real_run` does not check that the files loaded; `insert_slice` silently ignores a bad size or index.
 - Task 4: `roi_stats` standard deviation is population std (the ROI table labels it "std (pop.)"); the circle loop is not clipped to the image and huge float-to-long casts are undefined on NaN; `blend` does not clamp alpha; no tests for a too-small mask, `to_rgba` with hi == lo, or a PNG pixel round-trip; `save_png` loses the failure reason. The shared-mask ROI staleness was handled in Task 5 (per-annotation scratch mask).
-- Task 5: `vol_valid` is not cleared on parameter change (stale volume Dice and save); the "running on volume..." message is never shown; `guarded` only catches `bad_alloc`, and unguarded copies remain; a corrupt `.nii.gz` still dereferences NULL, and the old ad/mask are kept after a failed load; the noise sigma redraws on every refresh (no fixed seed); the GL texture is not deleted; slice Dice shows 0.000 before a seed is set (no hint); output paths (`results.csv`, default output names) are relative to the working directory; toggled basins are slice-local (the status should say so); `fs::remove` error code ignored on save; threshold T is kept (clamped) on input switch; the volume result is not invalidated when T moves.
+- Task 5: `vol_valid` is not cleared on parameter change (stale volume Dice and save); `guarded` only catches `bad_alloc`, and unguarded copies remain; a corrupt `.nii.gz` still dereferences NULL, and the old ad/mask are kept after a failed load; the noise sigma redraws on every refresh (no fixed seed); the GL texture is not deleted; slice Dice shows 0.000 before a seed is set (no hint); output paths (`results.csv`, default output names) are relative to the working directory; toggled basins are slice-local (the status should say so); `fs::remove` error code ignored on save; threshold T is kept (clamped) on input switch; the volume result is not invalidated when T moves.
 - Volume maxtree at high levels can be killed by the OOM killer rather than raising `bad_alloc`, and the volume run blocks the UI while it runs.
 - Known limitations of the provided code (diagonal connectivity, watershed inversion depending on `data[0]`) are listed above under "Changes to provided code" and "Task 3".
