@@ -16,8 +16,8 @@ struct Overlap { double dice, jaccard; size_t nseg, nref, ninter; };
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
 // seg: segmentation (non-zero = inside), ref: reference brain mask (non-zero = brain)
 inline Overlap overlap(const std::vector<uint8_t> &seg, const std::vector<int> &ref) {
-  assert(seg.size() == ref.size());
   Overlap o{0, 0, 0, 0, 0};
+  if (seg.size() != ref.size()) return o; // mismatch: zeroed result, no read past end (assert would compile out)
   for (size_t i = 0; i < seg.size(); i++) {
     bool s = seg[i] != 0, r = ref[i] != 0;
     o.nseg += s;
@@ -39,12 +39,15 @@ inline double voxel_ml(nifti_image *h) {
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
 // appends one row; header_line is written first only when the file does not exist yet
-inline void append_csv(const std::string &path, const std::string &header_line, const std::string &row) {
+// returns false if the file cannot be opened or the write fails
+inline bool append_csv(const std::string &path, const std::string &header_line, const std::string &row) {
   bool fresh = !std::ifstream(path).good();
   std::ofstream f(path, std::ios::app);
-  assert(f);
+  if (!f) return false;
   if (fresh) f << header_line << '\n';
   f << row << '\n';
+  f.close();
+  return !f.fail();
 }
 
 } // namespace viewer

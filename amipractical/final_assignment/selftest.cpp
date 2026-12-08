@@ -23,10 +23,12 @@ void test_overlap() {
   auto o = viewer::overlap(s, r); assert(std::abs(o.dice - 0.5) < 1e-9 && std::abs(o.jaccard - 1.0/3) < 1e-9);
   auto e = viewer::overlap({0,0}, {0,0}); assert(e.dice == 0 && e.jaccard == 0); // Review Focus 4: no NaN
   assert(viewer::overlap({1,1}, {1,1}).dice == 1);
+  auto m = viewer::overlap({1,1,1}, {1}); assert(m.dice == 0 && m.jaccard == 0 && m.nseg == 0); // size mismatch: zeroed, no OOB read
 }
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
-void test_csv() { auto p = "/tmp/amip_selftest.csv"; std::remove(p); viewer::append_csv(p, "a,b", "1,2"); viewer::append_csv(p, "a,b", "3,4");
-  std::ifstream f(p); std::string all((std::istreambuf_iterator<char>(f)), {}); assert(all == "a,b\n1,2\n3,4\n"); }
+void test_csv() { auto p = "/tmp/amip_selftest.csv"; std::remove(p); assert(viewer::append_csv(p, "a,b", "1,2")); assert(viewer::append_csv(p, "a,b", "3,4"));
+  std::ifstream f(p); std::string all((std::istreambuf_iterator<char>(f)), {}); assert(all == "a,b\n1,2\n3,4\n");
+  assert(!viewer::append_csv("/nonexistent_dir/x.csv", "a", "1")); } // open failure reported, not silent
 
 int main() {
   test_ctor();
