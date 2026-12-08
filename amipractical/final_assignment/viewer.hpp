@@ -206,10 +206,11 @@ struct Annotation { enum Type { Circle, Arrow, Freehand } type; int axis; size_t
 inline size_t rasterize(const Annotation &a, size_t nu, size_t nv, int label, std::vector<int> &mask) {
   if (mask.size() < nu * nv) return 0;
   size_t n = 0;
-  auto set = [&](long i, long j) { if (i >= 0 && j >= 0 && (size_t)i < nu && (size_t)j < nv) { mask[i + nu * j] = label; n++; } };
+  auto set = [&](long i, long j) { if (i >= 0 && j >= 0 && (size_t)i < nu && (size_t)j < nv) { int &px = mask[i + nu * j]; if (px != label) { px = label; n++; } } };
   auto &p = a.pts;
   if (a.type == Annotation::Circle && p.size() >= 2) {
     float r2 = (p[1][0]-p[0][0])*(p[1][0]-p[0][0]) + (p[1][1]-p[0][1])*(p[1][1]-p[0][1]);
+    if (r2 <= 0) return 0;   // radius 0: empty
     long r = (long)std::ceil(std::sqrt(r2));
     for (long j = (long)std::floor(p[0][1]) - r; j <= (long)std::floor(p[0][1]) + r; j++)
       for (long i = (long)std::floor(p[0][0]) - r; i <= (long)std::floor(p[0][0]) + r; i++) {
@@ -227,7 +228,6 @@ inline size_t rasterize(const Annotation &a, size_t nu, size_t nv, int label, st
         if (in) set(i, j);
       }
   } else if (a.type == Annotation::Arrow && p.size() >= 2) {
-    // shortcut: sampled lines (may set a pixel twice, counted twice), fine for 1-px strokes
     auto line = [&](float ax, float ay, float bx, float by) {
       int steps = (int)std::ceil(std::max(std::fabs(bx-ax), std::fabs(by-ay))) * 2 + 1;
       for (int s = 0; s <= steps; s++) { float t = (float)s / steps; set((long)std::floor(ax + t*(bx-ax)), (long)std::floor(ay + t*(by-ay))); }
