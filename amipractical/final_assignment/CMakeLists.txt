@@ -67,7 +67,7 @@ target_link_libraries(amip_viewer PRIVATE
 )
 
 # ---- headless self-test (no imgui/GLFW/GL) ----
-add_executable(selftest selftest.cpp image_final_assignment.hpp)
+add_executable(selftest selftest.cpp image_final_assignment.hpp viewer.hpp)
 target_include_directories(selftest PRIVATE ${NIFTI_INCLUDE_DIR} ${LODEPNG_INCLUDE_DIR})
 target_link_libraries(selftest PRIVATE ${NIFTIIO_LIB} ${ZNZ_LIB} ${LODEPNG_LIB} z m)
 target_compile_options(selftest PRIVATE -UNDEBUG)

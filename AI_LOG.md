@@ -31,3 +31,6 @@ Task text: plan Task 1. Files touched: amipractical/final_assignment/image_final
 
 ## Known limitations of provided code
 - `valid_neighbours(..., delta=1)` rejects diagonal offsets, so connectivity 8 / 26 behave like 4 / 6. Reported, not fixed.
+
+### Task 2 (evaluation metrics and CSV)
+Task text: plan Task 2 (Dice/Jaccard overlap, voxel volume in ml, append-only CSV log; TDD tests in selftest). Files touched: amipractical/final_assignment/viewer.hpp (new), selftest.cpp, CMakeLists.txt (viewer.hpp added to selftest sources), AI_LOG.md.
