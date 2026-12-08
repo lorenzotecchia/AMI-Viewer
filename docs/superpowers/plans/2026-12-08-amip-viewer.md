@@ -18,9 +18,10 @@
 
 - Only libznz, libniftiio, liblodepng, imgui (+ the GLFW/OpenGL that the existing imgui backend already links). Only the C++ standard library besides those. No other languages.
 - Must compile and run in the AMIP Vagrant VM.
-- **Build and test in the VM.** The Mac has no niftiio, lodepng or imgui. The repo is mounted at `/home/vagrant/AMIPractical`. Run from `/Users/lorenzotecchia/Documents/UNI/SecondYear/Lectures/SemOne/AMI/ami-programming/AMIP` (which holds the Vagrantfile):
-  - Build: `vagrant ssh -c 'cd ~/AMIPractical/amipractical/final_assignment && cmake -S . -B build && cmake --build build -j'`
-  - Test: `vagrant ssh -c '~/AMIPractical/amipractical/final_assignment/build/selftest'`
+- **Build and test in the VM over `ssh amip`.** The Mac has no niftiio, lodepng or imgui. The VM's `~/AMIPractical` is live-synced with this repo, so edit on the Mac and build there. The VM is Ubuntu arm64 with imgui 1.90.1 and 3.9 GB RAM.
+  - Build: `ssh amip 'cd ~/AMIPractical/amipractical/final_assignment && cmake -S . -B build && cmake --build build -j'`
+  - Test: `ssh amip '~/AMIPractical/amipractical/final_assignment/build/selftest'`
+  - Don't commit `build/`: add `amipractical/final_assignment/build/` to `.gitignore` in Task 1.
 - **Every AI-written function** gets a one-line marker comment `// AI-generated (Claude Opus 5.5), see AI_LOG.md`.
 - **Every task appends to `AI_LOG.md`**: the prompt or task text given and the files it touched.
 - **Changes to `image_final_assignment.hpp`** are only the ones Task 1 lists. Each is marked `// CHANGED (final assignment): <why>`.
@@ -53,7 +54,7 @@
   - `bool getMaxtree(level_t levels, char connectivity, std::string method = "Berger", bool write_components = true)`
 - Produces the `selftest` executable; later tasks add test functions to `selftest.cpp` and call them from `main()`.
 
-- [ ] **Step 1: Make sure the VM sees this repo.** A different AMIP VM (`ami-sandobx-programming/first/AMIP`) is running. Run `vagrant up` from this AMIP folder, then `vagrant ssh -c 'ls ~/AMIPractical/amipractical/final_assignment'`. Expected: it lists `main.cpp`. If it doesn't, stop and ask the user which VM or mount to use.
+- [ ] **Step 1: Check the VM build baseline.** Add `amipractical/final_assignment/build/` to `.gitignore`, then run the Build command. Expected: the unchanged `amip_viewer` builds. If it doesn't, report the error before changing anything.
 - [ ] **Step 2: Write the failing tests** in `selftest.cpp` (a plain `main` that calls each `test_*` and prints `ALL OK`; use `assert`, and compile with `-UNDEBUG`):
 
 ```cpp
@@ -267,7 +268,7 @@ void test_display_png() { assert(viewer::label_color(0)[3] == 0 && viewer::label
   - "Clear"
 
 - [ ] **Step 1: Implement `main.cpp` as described.** Build in the VM. Expected: `amip_viewer` and `selftest` build with no new warnings, and selftest prints `ALL OK`.
-- [ ] **Step 2: Manual run in the VM GUI:** `./build/amip_viewer ~/AMIPractical/amipractical_data/final_assignment`. Check each of these and note pass/fail in the commit message:
+- [ ] **Step 2: Manual run in the VM GUI.** The user runs this on the VM desktop; an agent can't drive it over ssh: `~/AMIPractical/amipractical/final_assignment/build/amip_viewer ~/AMIPractical/amipractical_data/final_assignment`. Check each of these and note pass/fail in the commit message:
   1. Load Subj1; scroll the slices on all 3 axes; the orig and noise views render.
   2. Maxtree with a seed in the brain, then adjust L: the selection overlay changes live and slice Dice is > 0.
   3. Run on volume: a volume Dice appears, or the out-of-memory message (the app survives); Append adds one row to `results.csv`.
