@@ -57,7 +57,7 @@ Extra test rows with raw input and maxtree T = 40 (the best raw T on train): Pat
 - **Maxtree leaks.** The seed's connected component at level ≥ T stays joined to scalp and neck tissue through thin bridges, so it is 2.2–2.5× the brain volume. Raising T doesn't cut the bridges before the brain itself breaks apart (Dice drops to 0 at T ≥ 150). Diagonal connectivity is ignored by the provided `valid_neighbours`, so 26 behaves like 6. A morphological opening before the maxtree, or an area attribute, would be the obvious fix (future work).
 - **Watershed is better here (0.72 against 0.55 on train).** Selecting basins by mean intensity drops more of the dark and mid-grey non-brain tissue. The gradient mode is worse (0.64), probably because gradient basins follow edges rather than tissue intensity, so their means mix brain and non-brain (not verified).
 - **Generalisation:** maxtree transfers exactly (train 0.546, test 0.547/0.548). Watershed holds on Pat1 (0.713) and drops on Pat2 (0.640).
-- **Intensity scale:** with raw input, any T ≥ 80 gives Dice 0 on Subj1–3 but 0.55 on the 4× brighter Subj4. Raw thresholds don't transfer between scans; the normalised `_AD` input avoids this.
+- **Intensity scale:** with raw input, any T ≥ 100 gives Dice 0 on Subj1–3 (at T = 80 they are already at 0.00 / 0.31 / 0.20) but 0.55 on the 4× brighter Subj4. Raw thresholds don't transfer between scans; the normalised `_AD` input avoids this.
 
 ## Caveats
 - The voxel volume comes from the header pixdim (2,1,1) with no qform/sform, which is implausible (see AI_LOG). The ml values scale linearly; Dice, Jaccard, sensitivity and precision are unaffected.
