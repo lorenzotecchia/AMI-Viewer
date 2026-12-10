@@ -6,7 +6,6 @@
 #include <filesystem>
 #include <optional>
 #include <set>
-#include <sstream>
 
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
@@ -44,9 +43,7 @@ struct App {
   bool proc_dirty = true, sel_dirty = true, img_dirty = true;
 
   // volume-level result ("Run on volume")
-  std::vector<int> vol_labels, vol_levels; std::vector<uint8_t> vol_sel;
-  bool vol_valid = false, vol_has_ref = false; Mode vol_mode = M_Maxtree;
-  Overlap vol_ov{0, 0, 0, 0, 0}; double vol_seg_ml = 0, vol_ref_ml = 0; std::string csv_row;
+  VolumeResult vol; RunParams vol_p; bool vol_valid = false; std::string vol_row;   // vol_p: the parameters vol was run with
 
   // display
   std::vector<uint8_t> rgba; unsigned w = 0, h = 0; GLuint tex = 0;
@@ -126,7 +123,7 @@ static void load_subject(App &a) {
   a.ad_min = a.raw_min; a.ad_max = a.raw_max;
   if (a.ad) { auto am = std::minmax_element(a.ad->getdata_ptr()->begin(), a.ad->getdata_ptr()->end()); a.ad_min = *am.first; a.ad_max = std::max(*am.second, a.ad_min + 1); }
   a.lo = a.raw_min + (a.raw_max - a.raw_min) / 4; a.hi = a.raw_max;
-  a.has_seed = false; a.toggled.clear(); a.mt.reset(); a.ws_labels.clear(); a.vol_valid = false;
+  a.has_seed = false; a.toggled.clear(); a.mt.reset(); a.ws_labels.clear(); a.vol_valid = false; a.vol = VolumeResult();
   a.anns.clear(); a.rois.clear(); a.drawing = false; a.T = a.lo; a.view = V_Orig; a.input = 0;
   a.slice = (int)a.raw->getsize(a.axis) / 2;
   dirty_all(a);
@@ -181,7 +178,8 @@ static void refresh(App &a) {
     if (a.ov_ok) a.ov = overlap(a.sel, *extract_slice(*a.mask, a.axis, a.slice).getdata_ptr());
   }
 
-  a.rgba = to_rgba(a.raw_sl, a.raw_min, a.raw_max);
+  bool show_ad = a.input == 1 && !a.ad_sl.empty() && a.mode != M_Annotate;   // show the slice being processed; ROI stats use raw
+  a.rgba = show_ad ? to_rgba(a.ad_sl, a.ad_min, a.ad_max) : to_rgba(a.raw_sl, a.raw_min, a.raw_max);
   if (a.view == V_Labels) blend(a.rgba, a.mode == M_Maxtree ? (a.mt ? a.mt->labels : std::vector<int>()) : a.ws_labels, a.alpha);
   if (a.view == V_Levels && a.mt) a.rgba = to_rgba(a.mt->levels, 0, a.mt_max);
   if (a.view == V_Sel) blend(a.rgba, std::vector<int>(a.sel.begin(), a.sel.end()), a.alpha);
@@ -207,56 +205,35 @@ static void recompute_rois(App &a) {
 }
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
-static std::string csv_row_for(const App &a) {
-  std::ostringstream s;
-  bool mt = a.mode == M_Maxtree;
-  s << a.name << ',' << (mt ? "maxtree" : "watershed") << ','
-    << (a.input ? "AD" : "raw") << ',' << (mt ? std::to_string(a.mtp.levels) : "") << ',' << (mt ? std::to_string(a.conn3) : "") << ','
-    << (mt ? std::to_string(a.T) : "") << ',' << (mt ? "" : std::to_string(a.ws_sigma)) << ',' << (mt ? "" : std::to_string((int)a.ws_grad)) << ','
-    << (mt ? "" : std::to_string(a.ws_levels)) << ',' << (mt ? "" : std::to_string(a.ws_noise)) << ','
-    << (mt ? "" : std::to_string(a.lo)) << ',' << (mt ? "" : std::to_string(a.hi)) << ',';
-  if (a.vol_has_ref) s << a.vol_ov.dice << ',' << a.vol_ov.jaccard << ','; else s << "NA,NA,";
-  s << a.vol_seg_ml << ',' << (a.vol_has_ref ? std::to_string(a.vol_ref_ml) : "NA");
-  return s.str();
+// the current settings as a volume run would use them; the seed voxel (x,y,z) comes from axis, slice and the in-slice seed
+static RunParams params_of(App &a) {
+  RunParams p;
+  p.subject = a.name; p.watershed = a.mode == M_Watershed; p.input = a.input == 1 && a.ad;
+  p.mt = {a.mtp.levels, a.conn3}; p.T = a.T;
+  if (a.has_seed && a.raw) {
+    size_t nu, nv, ns; dims(a, a.axis, nu, nv, ns);
+    p.seed[a.axis] = a.slice; p.seed[a.axis == 0 ? 1 : 0] = a.seed % nu; p.seed[a.axis == 2 ? 1 : 2] = a.seed / nu;
+  }
+  p.ws = {a.ws_sigma, a.ws_grad, a.ws_levels, a.ws_noise}; p.lo = a.lo; p.hi = a.hi;
+  return p;
 }
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
-// same pipeline as the slice, on the whole volume
+// same pipeline as the slice, on the whole volume (viewer::run_volume, shared with selftest --eval)
 static void run_volume(App &a) {
   if (!a.raw || a.mode == M_Annotate) { a.status = "load a subject and pick Maxtree or Watershed"; return; }
   if (a.mode == M_Maxtree && !a.has_seed) { a.status = "click a seed in the slice first"; return; }
   a.vol_valid = false;
-  a.status = "running on volume...";
-  std::string err = guarded([&] {
-    aip::imageNd<int> &src = (a.input == 1 && a.ad) ? *a.ad : *a.raw;
-    std::vector<int> labels, levels; std::vector<uint8_t> sel;
-    if (a.mode == M_Maxtree) {
-      size_t nu, nv, ns; dims(a, a.axis, nu, nv, ns);
-      size_t c[3], ua = a.axis == 0 ? 1 : 0, vb = a.axis == 2 ? 1 : 2;
-      c[a.axis] = a.slice; c[ua] = a.seed % nu; c[vb] = a.seed / nu;
-      size_t n0 = a.raw->getsize(0), n1 = a.raw->getsize(1);
-      MaxtreeParams p{a.mtp.levels, a.conn3};
-      MaxtreeResult r = run_maxtree(src, p);
-      auto vm = std::minmax_element(src.getdata_ptr()->begin(), src.getdata_ptr()->end());   // volume's own min/max, as getMaxtree uses
-      sel = maxtree_select(r, c[0] + n0 * (c[1] + n1 * c[2]), quant_level(a.T, *vm.first, *vm.second, p.levels));
-      labels = r.labels; levels = r.levels;
-    } else {
-      WatershedParams p{a.ws_sigma, a.ws_grad, a.ws_levels, a.ws_noise};
-      labels = run_watershed(src, p);
-      sel = select_basins(labels, basin_means(labels, *src.getdata_ptr()), a.lo, a.hi, {});   // toggled basins are slice-local ids
-    }
-    a.vol_labels.swap(labels); a.vol_levels.swap(levels); a.vol_sel.swap(sel);
-  });
+  a.vol = VolumeResult();   // free the old result before the new run
+  RunParams p = params_of(a);
+  std::string err = guarded([&] { a.vol = viewer::run_volume(p.input ? *a.ad : *a.raw, a.mask ? &*a.mask : nullptr, p); });
   if (!err.empty()) { a.status = err; return; }
-  double ml = voxel_ml(a.raw->getheader());
-  a.vol_has_ref = a.mask.has_value();
-  a.vol_ov = a.vol_has_ref ? overlap(a.vol_sel, *a.mask->getdata_ptr()) : Overlap{0, 0, 0, 0, 0};
-  a.vol_seg_ml = std::count(a.vol_sel.begin(), a.vol_sel.end(), 1) * ml;
-  a.vol_ref_ml = a.vol_has_ref ? std::count_if(a.mask->getdata_ptr()->begin(), a.mask->getdata_ptr()->end(), [](int v) { return v != 0; }) * ml : 0;
-  a.vol_mode = a.mode; a.vol_valid = true;
-  a.csv_row = csv_row_for(a);
+  a.vol_p = p; a.vol_row = csv_row(p, a.vol); a.vol_valid = true;
   a.status = "volume done";
 }
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+static bool vol_stale(App &a) { return a.vol_valid && csv_params(params_of(a)) != csv_params(a.vol_p); }
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
 // copy of raw keeps the header; data replaced; int32 so label ids > 32767 survive
@@ -285,10 +262,10 @@ static void draw_data_window(App &a) {
   ImGui::InputText("Save NIfTI as", a.nii_out, sizeof a.nii_out);
   if (ImGui::Button("Save NIfTI") && a.raw) {
     if (!a.vol_valid) a.status = "run on volume first (Evaluation window)";
-    else if (a.vol_mode != a.mode) a.status = "the volume result is from the other mode: run on volume again";
-    else if (a.view == V_Levels) save_volume(a, a.vol_levels, a.nii_out);
-    else if (a.view == V_Labels) save_volume(a, a.vol_labels, a.nii_out);
-    else if (a.view == V_Sel) save_volume(a, std::vector<int>(a.vol_sel.begin(), a.vol_sel.end()), a.nii_out);
+    else if (vol_stale(a)) a.status = "parameters changed since the volume run: run on volume again";
+    else if (a.view == V_Levels) save_volume(a, a.vol.levels, a.nii_out);
+    else if (a.view == V_Labels) save_volume(a, a.vol.labels, a.nii_out);
+    else if (a.view == V_Sel) save_volume(a, std::vector<int>(a.vol.sel.begin(), a.vol.sel.end()), a.nii_out);
     else a.status = "choose the levels, labels or selection view to say what to save";
   }
   ImGui::End();
@@ -319,7 +296,8 @@ static void draw_mode_window(App &a) {
     int tmin = a.input == 1 && a.ad ? a.ad_min : a.raw_min, tmax = a.input == 1 && a.ad ? a.ad_max : a.raw_max;
     a.T = std::min(std::max(a.T, tmin), tmax);
     if (ImGui::SliderInt("threshold (intensity)", &a.T, tmin, tmax, "%d", ImGuiSliderFlags_AlwaysClamp)) a.sel_dirty = a.img_dirty = true;
-    ImGui::TextWrapped("%s", a.has_seed ? "seed set (click in the slice to move it)" : "click in the slice to set the seed");
+    if (!a.has_seed) ImGui::TextWrapped("click in the slice to set the seed");
+    else { RunParams p = params_of(a); ImGui::TextWrapped("seed voxel (%zu, %zu, %zu): click in the slice to move it", p.seed[0], p.seed[1], p.seed[2]); }
   } else if (a.mode == M_Watershed) {
     bool c = ImGui::SliderFloat("sigma", &a.ws_sigma, 0.0f, 3.0f);
     c |= ImGui::Checkbox("gradient", &a.ws_grad);
@@ -373,11 +351,12 @@ static void handle_image_input(App &a, const ImgFrame &f) {
   size_t idx;
   bool inside = slice_index((size_t)f.nu, (size_t)f.nv, mu, mv, idx);
   if (ImGui::IsItemActivated() && inside) {
-    if (a.mode == M_Maxtree && a.mt) { a.seed = idx; a.has_seed = true; a.sel_dirty = a.img_dirty = true; }
+    if (a.mode == M_Maxtree && a.mt) { a.seed = idx; a.has_seed = true; a.sel_dirty = a.img_dirty = true; if (a.view == V_Orig) a.view = V_Sel; }   // show the result, not just the seed dot
     else if (a.mode == M_Watershed && idx < a.ws_labels.size() && a.ws_labels[idx] > 0) {
       int l = a.ws_labels[idx];
       if (!a.toggled.erase(l)) a.toggled.insert(l);
       a.sel_dirty = a.img_dirty = true;
+      if (a.view == V_Orig) a.view = V_Sel;
     } else if (a.mode == M_Annotate) {
       a.drawing = true;
       a.cur = Annotation{(Annotation::Type)a.tool, a.axis, (size_t)a.slice, {{mu, mv}}};
@@ -450,17 +429,19 @@ static void draw_evaluation_window(App &a) {
   ImGui::TextWrapped("%s", a.status.c_str());
   ImGui::Separator();
   if (!a.mask) ImGui::TextUnformatted("no Brain mask");
+  else if (a.mode == M_Maxtree && !a.has_seed) ImGui::TextUnformatted("slice Dice: click a seed first");
   else if (a.ov_ok) ImGui::Text("slice  Dice %.3f  Jaccard %.3f", a.ov.dice, a.ov.jaccard);
   if (a.vol_valid) {
-    if (a.vol_has_ref) ImGui::Text("volume Dice %.3f  Jaccard %.3f", a.vol_ov.dice, a.vol_ov.jaccard);
-    ImGui::Text("segmented %.1f ml, reference %.1f ml", a.vol_seg_ml, a.vol_ref_ml);
-    ImGui::TextWrapped("from: %s", a.csv_row.c_str());
+    if (a.vol.has_ref) ImGui::Text("volume Dice %.3f  Jaccard %.3f", a.vol.ov.dice, a.vol.ov.jaccard);
+    ImGui::Text("segmented %.1f ml, reference %.1f ml", a.vol.seg_ml, a.vol.ref_ml);
+    ImGui::TextWrapped("from: %s", a.vol_row.c_str());
+    if (vol_stale(a)) ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "parameters changed since this run: run on volume again");
   }
   if (ImGui::Button("Run on volume")) { a.pending_volume = true; a.status = "running on volume..."; }
   ImGui::SameLine();
   if (ImGui::Button("Append to results.csv")) {
     if (!a.vol_valid) a.status = "run on volume first";
-    else if (!append_csv("results.csv", "subject,mode,input,levels,connectivity,L,sigma,gradient,ws_levels,noise_sigma,lo,hi,dice,jaccard,vol_seg_ml,vol_ref_ml", a.csv_row))
+    else if (!append_csv("results.csv", kCsvHeader, a.vol_row))
       a.status = "could not write results.csv";
     else a.status = "row appended to results.csv";
   }

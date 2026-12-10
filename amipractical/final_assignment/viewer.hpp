@@ -11,6 +11,7 @@
 #include <new>
 #include <set>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -209,6 +210,60 @@ inline std::vector<int> noise_map(const std::vector<int> &raw, const std::vector
 template <class F> std::string guarded(F f) {
   try { f(); } catch (const std::bad_alloc &) { return "out of memory, lower levels"; }
   return "";
+}
+
+// everything a "Run on volume" depends on; one results.csv row without its metrics
+struct RunParams {
+  std::string subject; bool watershed = false; int input = 0;   // input 0 raw, 1 AD
+  MaxtreeParams mt{256, 6}; long T = 0; size_t seed[3] = {0, 0, 0};   // maxtree: threshold in raw intensity, seed voxel (x,y,z)
+  WatershedParams ws; long lo = 0, hi = 0;                            // watershed: basins with mean intensity in [lo, hi]
+};
+inline const char *kCsvHeader = "subject,mode,input,levels,connectivity,T,seed_x,seed_y,seed_z,sigma,gradient,ws_levels,noise_sigma,lo,hi,dice,jaccard,vol_seg_ml,vol_ref_ml";
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+// parameter columns of kCsvHeader, each followed by ','; columns of the other mode stay empty
+inline std::string csv_params(const RunParams &p) {
+  std::ostringstream s;
+  bool mt = !p.watershed;
+  auto col = [&](bool on, auto v) { if (on) s << v; s << ','; };
+  s << p.subject << ',' << (mt ? "maxtree" : "watershed") << ',' << (p.input ? "AD" : "raw") << ',';
+  col(mt, p.mt.levels); col(mt, p.mt.connectivity); col(mt, p.T); col(mt, p.seed[0]); col(mt, p.seed[1]); col(mt, p.seed[2]);
+  col(!mt, p.ws.sigma); col(!mt, int(p.ws.gradient)); col(!mt, p.ws.levels); col(!mt, p.ws.noise_sigma); col(!mt, p.lo); col(!mt, p.hi);
+  return s.str();
+}
+
+struct VolumeResult { std::vector<int> labels, levels; std::vector<uint8_t> sel; bool has_ref = false; Overlap ov{0, 0, 0, 0, 0}; double seg_ml = 0, ref_ml = 0; };
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+// the slice pipeline on the whole volume, scored against mask (may be null). Toggled basins are slice-local ids, so not applied
+inline VolumeResult run_volume(aip::imageNd<int> &src, aip::imageNd<int> *mask, const RunParams &p) {
+  VolumeResult v;
+  if (!p.watershed) {
+    MaxtreeResult r = run_maxtree(src, p.mt);
+    auto mm = std::minmax_element(src.getdata_ptr()->begin(), src.getdata_ptr()->end());   // volume's own min/max, as getMaxtree uses
+    size_t seed = p.seed[0] + src.getsize(0) * (p.seed[1] + src.getsize(1) * p.seed[2]);
+    v.sel = maxtree_select(r, seed, quant_level(p.T, *mm.first, *mm.second, p.mt.levels));
+    v.labels.swap(r.labels); v.levels.swap(r.levels);
+  } else {
+    v.labels = run_watershed(src, p.ws);
+    v.sel = select_basins(v.labels, basin_means(v.labels, *src.getdata_ptr()), p.lo, p.hi, {});
+  }
+  double ml = voxel_ml(src.getheader());
+  v.has_ref = mask != nullptr;
+  if (mask) v.ov = overlap(v.sel, *mask->getdata_ptr());
+  v.seg_ml = std::count(v.sel.begin(), v.sel.end(), 1) * ml;
+  v.ref_ml = v.ov.nref * ml;
+  return v;
+}
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+inline std::string csv_row(const RunParams &p, const VolumeResult &v) {
+  std::ostringstream s;
+  s << csv_params(p);
+  if (v.has_ref) s << v.ov.dice << ',' << v.ov.jaccard << ','; else s << "NA,NA,";
+  s << v.seg_ml << ',';
+  if (v.has_ref) s << v.ref_ml; else s << "NA";
+  return s.str();
 }
 
 struct Annotation { enum Type { Circle, Arrow, Freehand } type; int axis; size_t slice; std::vector<std::array<float,2>> pts; };

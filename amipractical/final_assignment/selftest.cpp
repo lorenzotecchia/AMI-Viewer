@@ -72,6 +72,20 @@ void test_maxtree_result_copy() {   // main.cpp stores the result via optional::
   assert(!o->tree.getcomponents().empty());
   auto selA = viewer::maxtree_select(*o, 22, o->levels[22]); assert(std::count(selA.begin(), selA.end(), 1) == 9);
 }
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+void test_run_volume() {   // the "Run on volume" pipeline shared by the GUI and --eval
+  auto im = two_squares(); for (auto &v : *im.getdata_ptr()) v = v * 10 + 500;   // bg 500, B 1000, A 1500
+  aip::imageNd<int> mask({10, 10, 1}); for (int y = 1; y < 4; y++) for (int x = 1; x < 4; x++) (*mask.getdata_ptr())[y*10+x] = 1;
+  viewer::RunParams p; p.subject = "syn"; p.mt = {64, 6}; p.T = 1500; p.seed[0] = 2; p.seed[1] = 2; p.seed[2] = 0;
+  auto r = viewer::run_volume(im, &mask, p);
+  assert(std::count(r.sel.begin(), r.sel.end(), 1) == 9 && r.has_ref && r.ov.dice == 1 && r.ref_ml == r.seg_ml);
+  std::string row = viewer::csv_row(p, r), header = viewer::kCsvHeader;
+  assert(std::count(row.begin(), row.end(), ',') == std::count(header.begin(), header.end(), ','));   // one value per column
+  auto nm = viewer::run_volume(im, nullptr, p); assert(!nm.has_ref && viewer::csv_row(p, nm).find("NA") != std::string::npos);
+  p.watershed = true; p.ws.sigma = 0; p.lo = 0; p.hi = 2000;   // all basins: basin means mix in flooded background
+  auto w = viewer::run_volume(im, &mask, p); assert(w.sel.size() == 100 && w.labels[22] > 0 && w.sel[22] == 1);
+  assert(viewer::csv_params(p) != viewer::csv_params(viewer::RunParams{}));
+}
 void test_watershed() { viewer::WatershedParams p; p.sigma=0; p.gradient=false; p.levels=8;
   auto in = viewer::watershed_input(two_squares(), p); assert(*std::max_element(in.begin(),in.end())==7 && *std::min_element(in.begin(),in.end())==0);
   auto lab = viewer::run_watershed(two_squares(), p); std::set<int> u(lab.begin(),lab.end()); u.erase(0); assert(u.size()>=2);
@@ -120,7 +134,44 @@ int real_run(const std::string &dir) {
   return 0;
 }
 
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+// selftest --eval: the GUI's "Run on volume" + "Append" from the command line (viewer::run_volume, same CSV row)
+int eval_run(int argc, char **argv) {
+  bool mt = argc == 13 && std::string(argv[5]) == "maxtree", ws = argc == 13 && std::string(argv[5]) == "watershed";
+  if (!mt && !ws) {
+    std::cerr << "usage: selftest --eval DATADIR CSV SUBJECT maxtree   raw|AD LEVELS CONN T X Y Z\n"
+                 "       selftest --eval DATADIR CSV SUBJECT watershed raw|AD SIGMA GRAD WSLEVELS NOISE LO HI\n";
+    return 2;
+  }
+  std::string dir = argv[2], csv = argv[3];
+  viewer::RunParams p; p.subject = argv[4]; p.watershed = ws; p.input = std::string(argv[6]) == "AD";
+  auto num = [&](int i) { return std::stod(argv[i]); };
+  if (mt) { p.mt = {int(num(7)), int(num(8))}; p.T = long(num(9)); for (int k = 0; k < 3; k++) p.seed[k] = size_t(num(10 + k)); }
+  else { p.ws = {num(7), num(8) != 0, int(num(9)), num(10)}; p.lo = long(num(11)); p.hi = long(num(12)); }
+  std::string base = dir + "/" + p.subject, src_path = base + (p.input ? "_AD" : "") + ".nii.gz", mask_path = base + "Brain.nii.gz";
+  if (!std::ifstream(src_path).good()) { std::cerr << "missing " << src_path << "\n"; return 1; }   // imageNd(filename) does not check
+  aip::imageNd<int> src(src_path);
+  std::optional<aip::imageNd<int>> mask;
+  if (std::ifstream(mask_path).good()) mask.emplace(mask_path);
+  if (mask && mask->getsize() != src.getsize()) mask.reset();
+  for (int k = 0; mt && k < 3; k++) if (p.seed[k] >= src.getsize(k)) { std::cerr << "seed outside the volume\n"; return 2; }   // would wrap to another voxel
+  auto mm = std::minmax_element(src.getdata_ptr()->begin(), src.getdata_ptr()->end());
+  double bsum = 0; size_t bn = 0;   // mean intensity inside the Brain mask: shows intensity-scale shifts between scans
+  if (mask) for (size_t i = 0; i < src.getdata_ptr()->size(); i++) if ((*mask->getdata_ptr())[i]) { bsum += (*src.getdata_ptr())[i]; bn++; }
+  std::cerr << p.subject << (p.input ? "_AD" : "") << " min " << *mm.first << " max " << *mm.second << " brain mean " << (bn ? bsum / bn : 0) << (mask ? "" : " (no mask)");
+  size_t si = p.seed[0] + src.getsize(0) * (p.seed[1] + src.getsize(1) * p.seed[2]);
+  if (mt) std::cerr << " seed value " << (*src.getdata_ptr())[si] << " in mask " << (mask ? (*mask->getdata_ptr())[si] != 0 : 0);
+  std::cerr << "\n";
+  viewer::VolumeResult v;
+  std::string err = viewer::guarded([&] { v = viewer::run_volume(src, mask ? &*mask : nullptr, p); });
+  if (!err.empty()) { std::cerr << err << "\n"; return 1; }
+  std::string row = viewer::csv_row(p, v);
+  std::cout << row << "\n";
+  return viewer::append_csv(csv, viewer::kCsvHeader, row) ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
+  if (argc > 1 && std::string(argv[1]) == "--eval") return eval_run(argc, argv);
   if (argc > 2 && std::string(argv[1]) == "--real") return real_run(argv[2]);
   test_ctor();
   test_maxtree_no_header();
@@ -134,6 +185,7 @@ int main(int argc, char **argv) {
   test_quant_level();
   test_watershed();
   test_watershed_gradient();
+  test_run_volume();
   test_noise_and_oom();
   test_raster();
   test_display_png();
