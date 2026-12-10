@@ -44,6 +44,30 @@ User prompts, verbatim:
 
 What the AI (Claude Code, Claude Opus 5.5) did: built a sanitizer (ASan/UBSan) copy and temporary step logging (removed afterwards), ran the viewer under gdb on the VM display, and found a segfault in `viewer::maxtree_select` on the first seed click: the maxtree result is stored via `std::optional::emplace` (controller ruling R2), which copies it, and the provided `imageNd` copy constructor did not copy `components`. Fix: header change 5 (copy `components`), a bounds guard in `maxtree_select`, and the regression test `test_maxtree_result_copy` (failed before the fix, passes after). The "single red dot" was the seed marker: results are shown only after switching the view to labels / levels / selection; the user chose to keep this behaviour.
 
+### Results and UX session (2026-12-10)
+User prompts and answers, verbatim:
+- "let's work a bit more on the viewer and the suff we have in the plan, let's look at where we are rn and what is the nexy step for us"
+- "I've done GUI checks manually everything seems to be working the intended way."
+- "let's do point 1 and 2 " (= report numbers + viewer UX polish), then the choices "Headless sweep" and "You pick, viewer shows" (seeds)
+- "should I wait for your shell to finish to reload the VM to include the GUI?"
+- "ive clicked AD but nothing is going on the image"
+- "no i think it words i just needed to understand"
+- "what are these seeds?"
+- the six seed voxels (listed in docs/results/summary.md)
+- "bro why are we doing this I don't understand"
+- "the first check is okay. what does AD stand for?"
+
+What the AI (Claude Code, Claude Opus 5.5) did:
+- It moved the volume pipeline from main.cpp into viewer.hpp (`RunParams`, `kCsvHeader`, `csv_params`, `VolumeResult`, `run_volume`, `csv_row`), so the GUI and the new `selftest --eval` mode give the same numbers. Covered by `test_run_volume`, which failed before the code existed and passes after.
+- The CSV header changed: `L` is renamed `T` (it always held T), and `seed_x,seed_y,seed_z` are added.
+- Viewer UX:
+  - a seed click or basin toggle switches the `orig` view to `selection`;
+  - the Mode window shows the seed voxel (x,y,z);
+  - "slice Dice: click a seed first" replaces 0.000 before a seed;
+  - a stale volume result (parameters changed since the run) shows a warning, and Save NIfTI refuses it;
+  - `orig` shows the AD slice when AD is the input.
+- It ran the train/test experiments in the VM and wrote `docs/results/` (train.csv, test.csv, summary.md). The protocol and findings are in summary.md.
+
 ### Generated documents
 - Design: docs/superpowers/specs/2026-12-08-amip-viewer-design.md
 - Plan: docs/superpowers/plans/2026-12-08-amip-viewer.md (each task is implemented by a Claude subagent from that plan text)
@@ -100,7 +124,7 @@ Files produced or changed by AI, with the grep counts used to check the markers:
 - Documents: `docs/superpowers/specs/2026-12-08-amip-viewer-design.md`, `docs/superpowers/plans/2026-12-08-amip-viewer.md`, `AI_LOG.md`, `docs/ai-log/`.
 
 Checks (run from the repo root):
-- `grep -n "AI-generated" amipractical/final_assignment/*.cpp amipractical/final_assignment/*.hpp | wc -l` gives **50** (viewer.hpp 21, main.cpp 22, selftest.cpp 7, image_final_assignment.hpp 0).
+- `grep -n "AI-generated" amipractical/final_assignment/*.cpp amipractical/final_assignment/*.hpp | wc -l` gives **56** (viewer.hpp 24, main.cpp 23, selftest.cpp 9, image_final_assignment.hpp 0).
 - `grep -n "CHANGED (final assignment)" amipractical/final_assignment/image_final_assignment.hpp` gives **9** lines (no other AI changes to that header).
 
 ## Report caveats
@@ -114,13 +138,14 @@ Checks (run from the repo root):
 
 ## Future work
 - 3D surface reconstruction with raw OpenGL, in the spirit of HCP Workbench (surface meshes from the segmentation, rendered and viewable in 3D). Out of scope per the design spec; the delivered scope is the 2D slice viewer, maxtree/watershed processing, evaluation and annotation.
-- Manual GUI checks for Task 5 (seven checks, listed in `docs/ai-log/task-5-report.md`) were not run by the agents. The user runs them in the VM desktop.
+- Manual GUI checks for Task 5 (seven checks, listed in `docs/ai-log/task-5-report.md`) were not run by the agents. The user ran them in the VM desktop, and all passed (2026-12-10).
+- Noise-robustness curves (watershed with added Rician noise) were not run, because the noise has no fixed seed.
 
 ## Known limitations and deferred findings
 Recorded in `docs/ai-log/ledger.md` as deferred minor findings (not fixed):
 - Task 2: CSV header is skipped if the file exists but is empty; `voxel_ml` ignores `xyzt_units` and `pixdim <= 0` and has no test; the one-empty overlap case is untested; the test uses a /tmp path.
 - Task 3: `extract_slice` has no index bounds check (out-of-bounds read under NDEBUG); `guarded` does not catch `std::length_error`; `real_run` does not check that the files loaded; `insert_slice` silently ignores a bad size or index.
 - Task 4: `roi_stats` standard deviation is population std (the ROI table labels it "std (pop.)"); the circle loop is not clipped to the image and huge float-to-long casts are undefined on NaN; `blend` does not clamp alpha; no tests for a too-small mask, `to_rgba` with hi == lo, or a PNG pixel round-trip; `save_png` loses the failure reason. The shared-mask ROI staleness was handled in Task 5 (per-annotation scratch mask).
-- Task 5: `vol_valid` is not cleared on parameter change (stale volume Dice and save); `guarded` only catches `bad_alloc`, and unguarded copies remain; a corrupt `.nii.gz` still dereferences NULL, and the old ad/mask are kept after a failed load; the noise sigma redraws on every refresh (no fixed seed); the GL texture is not deleted; slice Dice shows 0.000 before a seed is set (no hint); output paths (`results.csv`, default output names) are relative to the working directory; toggled basins are slice-local (the status should say so); `fs::remove` error code ignored on save; threshold T is kept (clamped) on input switch; the volume result is not invalidated when T moves.
+- Task 5: (fixed 2026-12-10: a stale volume result is flagged and Save refuses it; the slice-Dice hint appears before a seed) `guarded` only catches `bad_alloc`, and unguarded copies remain; a corrupt `.nii.gz` still dereferences NULL, and the old ad/mask are kept after a failed load; the noise sigma redraws on every refresh (no fixed seed); the GL texture is not deleted; output paths (`results.csv`, default output names) are relative to the working directory; toggled basins are slice-local (the status should say so); `fs::remove` error code ignored on save; threshold T is kept (clamped) on input switch. Still open: the CSV header changed on 2026-12-10, so an older results.csv gets mixed headers (rename it first).
 - Volume maxtree at high levels can be killed by the OOM killer rather than raising `bad_alloc`, and the volume run blocks the UI while it runs.
 - Known limitations of the provided code (diagonal connectivity, watershed inversion depending on `data[0]`) are listed above under "Changes to provided code" and "Task 3".
