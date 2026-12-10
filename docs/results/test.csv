@@ -1,0 +1,7 @@
+subject,mode,input,levels,connectivity,T,seed_x,seed_y,seed_z,sigma,gradient,ws_levels,noise_sigma,lo,hi,dice,jaccard,vol_seg_ml,vol_ref_ml
+Pat1,watershed,AD,,,,,,,0,0,8,0,80,255,0.713294,0.554357,3690.11,2282.21
+Pat1,maxtree,AD,256,6,60,128,108,100,,,,,,,0.546883,0.376352,5644.44,2282.21
+Pat1,maxtree,raw,256,6,40,128,108,100,,,,,,,0.528009,0.358704,6204.78,2282.21
+Pat2,watershed,AD,,,,,,,0,0,8,0,80,255,0.639847,0.470423,2905.56,1459.83
+Pat2,maxtree,AD,256,6,60,128,70,25,,,,,,,0.547729,0.377153,3594.06,1459.83
+Pat2,maxtree,raw,256,6,40,128,70,25,,,,,,,0.562095,0.390913,3240.29,1459.83
