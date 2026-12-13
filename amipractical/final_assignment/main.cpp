@@ -135,8 +135,10 @@ static void upload_texture(App &a) {
   if (!a.tex) glGenTextures(1, &a.tex);
   glBindTexture(GL_TEXTURE_2D, a.tex);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);   // smooth on screen only, saved files keep the exact voxels
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);   // no blending with the opposite border
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)a.w, (GLsizei)a.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, a.rgba.data());
 }
 
@@ -465,7 +467,7 @@ static void draw_slice_view(App &a) {
 
   // shortcut: ignores the header spacing, all provided scans claim 2x1x1 mm with the 2 on the wrong axis; read pixdim here when scans with a valid qform/sform are used
   ImVec2 av = ImGui::GetContentRegionAvail(), cur = ImGui::GetCursorScreenPos();
-  auto fit = fit_size((float)nu, nv * (a.axis == 2 ? 1.0f : a.thick), av.x, av.y);
+  auto fit = fit_size((float)nu, nv * (a.axis == 2 ? 1.0f : a.thick), av.x, av.y, 2.0f);   // above 2x a 256x256 slice looks blocky or blurred
   ImVec2 size(fit[0], fit[1]), p0(cur.x + (av.x - size.x) / 2, cur.y + (av.y - size.y) / 2);
   ImGui::SetCursorScreenPos(p0);
   ImGui::Image((ImTextureID)(intptr_t)a.tex, size, ImVec2(0, 1), ImVec2(1, 0));

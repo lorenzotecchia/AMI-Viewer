@@ -74,10 +74,12 @@ User prompts, verbatim:
 - "start the VM and check how's the implementation rn, but the changes look good to me, before though if not done already let's commit the work done so far so we can always come back to it we don't like the changed product"
 - "spell the acronym ROI in the GUI"
 - "yes" (to swapping the "axial" and "sagittal" names in the viewer and correcting them in the report)
+- "the responsiveness, the gui and the centering of the loaded image are good, but could you please make the image not so zoomed bc you can see artifacts when the image is soo zoomed in"
 
 What the AI (Claude Code, Claude Opus 5.5) did (design: docs/superpowers/specs/2026-12-13-viewer-refresh-design.md; files: main.cpp, viewer.hpp, selftest.cpp):
 - Layout: the five panels are tiled from the window size on every frame (`draw_layout`), with a status line at the bottom. `imgui.ini` is no longer read or written, so the saved file was removed. Minimum window size 1100x640.
 - Proportions: the slice is centred and scaled to fit (`viewer::fit_size`, covered by `test_fit_size`, which failed before the code existed). x and y are drawn 1:1 and z by a "slice thickness" slider (default 2 mm, display only). This replaces "square pixels" and the header spacing on screen.
+- Zoom: the slice is drawn at no more than 2 screen pixels per mm and smoothed on screen (linear texture filter instead of nearest). Saved PNG and NIfTI files keep the exact voxels.
 - Look: flat dark theme, system font, captions above the controls, "Regions of interest" instead of "ROIs".
 - Axis names: fixed x is now called axial and fixed z sagittal, which matches all six scans (they were swapped). Only the names changed, not the slices or voxel indices.
 - The report and docs/results/summary.md said the max-tree seeds were on the corpus callosum in the mid-sagittal slice x=128. Plotting the seeds on the scans showed x=128 is an axial slice and none is on the corpus callosum; both texts were corrected. The seeds and results are unchanged.

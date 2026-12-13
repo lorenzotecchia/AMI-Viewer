@@ -173,9 +173,10 @@ int eval_run(int argc, char **argv) {
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
 void test_fit_size() {
   auto near = [](float a, float b) { return std::fabs(a - b) < 1e-3f; };
-  auto s = viewer::fit_size(256, 172, 1024, 300); assert(near(s[1], 300) && near(s[0] / s[1], 256.f / 172));   // height limits
-  s = viewer::fit_size(256, 172, 128, 900); assert(near(s[0], 128) && near(s[1], 86));                          // width limits, shrinks below 1:1
-  s = viewer::fit_size(256, 256, -5, 0); assert(s[0] > 0 && s[1] > 0);                                          // no room: never an empty item
+  auto s = viewer::fit_size(256, 172, 1024, 300, 2); assert(near(s[1], 300) && near(s[0] / s[1], 256.f / 172));   // height limits
+  s = viewer::fit_size(256, 172, 128, 900, 2); assert(near(s[0], 128) && near(s[1], 86));                          // width limits, shrinks below 1:1
+  s = viewer::fit_size(256, 256, -5, 0, 2); assert(s[0] > 0 && s[1] > 0);                                          // no room: never an empty item
+  s = viewer::fit_size(256, 172, 2000, 2000, 2); assert(near(s[0], 512) && near(s[1], 344));                     // large window: stops at the maximum zoom
 }
 
 int main(int argc, char **argv) {

@@ -13,7 +13,7 @@
 
 **Design**
 - Data and Mode on the left, Evaluation and ROIs on the right (fixed widths), the slice view takes the rest, status line at the bottom. No `imgui.ini`.
-- The slice is centred and as large as fits with its proportions kept: x and y 1:1, z scaled by a "slice thickness" slider (default 2 mm). It replaces "square pixels".
+- The slice is centred and as large as fits, up to 2 screen pixels per mm (more shows blocky voxels), smoothed on screen, with its proportions kept: x and y 1:1, z scaled by a "slice thickness" slider (default 2 mm). It replaces "square pixels".
 - Flat dark theme, one accent colour, a system sans-serif font (built-in font when none is found), labels above the controls, "Regions of interest" spelled out.
 - Display only: segmentation, Dice, ml and ROI mm2 are unchanged.
 
