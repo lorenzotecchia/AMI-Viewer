@@ -57,7 +57,7 @@ inline bool append_csv(const std::string &path, const std::string &header_line, 
 }
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
-// axis 0 sagittal (fixed x), 1 coronal (fixed y), 2 axial (fixed z); slice is {nu,nv,1}
+// axis 0 axial (fixed x), 1 coronal (fixed y), 2 sagittal (fixed z) for the provided scans; slice is {nu,nv,1}
 inline aip::imageNd<int> extract_slice(aip::imageNd<int> &vol, int axis, size_t index) {
   size_t n[3] = {vol.getsize(0), vol.getsize(1), vol.getsize(2)};
   int a = axis == 0 ? 1 : 0, b = axis == 2 ? 1 : 2;

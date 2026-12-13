@@ -11,7 +11,7 @@ Raw data: `train.csv` (1700 runs) and `test.csv` (6 runs), both in this folder. 
   | raw | 61 | 64 | 60 | **240** | **229** | 63 |
   | AD | 119 | 110 | 109 | 100 | 131 | 115 |
 
-- **Maxtree seeds:** one click per scan on the corpus callosum (mid-sagittal slice x = 128), made by the user in the viewer. Each seed is inside the Brain mask, with AD values 141–171.
+- **Maxtree seeds:** one click per scan in the middle axial slice (x = 128), made by the user in the viewer. They are in different brain structures, none on the corpus callosum. Each seed is inside the Brain mask, with AD values 141–171.
 
   | Subj1 | Subj2 | Subj3 | Subj4 | Pat1 | Pat2 |
   |---|---|---|---|---|---|

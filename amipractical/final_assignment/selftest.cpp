@@ -122,7 +122,7 @@ void test_display_png() { assert(viewer::label_color(0)[3] == 0 && viewer::label
   std::vector<unsigned char> out; unsigned w, h; assert(lodepng::decode(out, w, h, "/tmp/amip_selftest.png") == 0 && w == 3 && h == 1); }
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
-// selftest --real <datadir>: maxtree on axial slice 43 of Subj1, centre seed, L = level-20, Dice vs Subj1Brain
+// selftest --real <datadir>: maxtree on sagittal slice 43 of Subj1, centre seed, L = level-20, Dice vs Subj1Brain
 int real_run(const std::string &dir) {
   aip::imageNd<int> v(dir + "/Subj1.nii.gz"), b(dir + "/Subj1Brain.nii.gz");
   auto s = viewer::extract_slice(v, 2, 43), m = viewer::extract_slice(b, 2, 43);

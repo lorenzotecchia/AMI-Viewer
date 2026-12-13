@@ -28,7 +28,7 @@ struct App {
   std::optional<aip::imageNd<int>> raw, ad, mask;
   int raw_min = 0, raw_max = 1, ad_min = 0, ad_max = 1;
 
-  int axis = 2, slice = 0, input = 0;   // axis 0 sagittal, 1 coronal, 2 axial; input 0 raw, 1 AD
+  int axis = 2, slice = 0, input = 0;   // axis 0 axial, 1 coronal, 2 sagittal (the scans are stored with x head-foot, y back-front, z ear to ear); input 0 raw, 1 AD
   View view = V_Orig; Mode mode = M_Maxtree; float alpha = 0.4f;
 
   MaxtreeParams mtp{256, 4}; int conn3 = 6; int T = 0;   // T: maxtree threshold, raw intensity units
@@ -55,7 +55,7 @@ struct App {
   char nii_out[256] = "output.nii.gz", ann_nii[256] = "annotations.nii.gz", png_out[256] = "annotations.png";
 };
 
-static const char *kAxisNames[3] = {"sagittal", "coronal", "axial"};
+static const char *kAxisNames[3] = {"axial", "coronal", "sagittal"};
 static const char *kConnNote = "provided valid_neighbours rejects diagonals: 8/26 behave like 4/6 (see AI_LOG)";
 static const char *kToolNames[3] = {"Circle", "Arrow", "Freehand"};
 
@@ -440,7 +440,7 @@ static void draw_slice_view(App &a) {
   ImGui::Begin("Slice view", nullptr, kPanel | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
   if (!a.raw) { ImGui::TextDisabled("no scan loaded"); ImGui::End(); return; }
   ImGui::SetNextItemWidth(110);
-  if (ImGui::Combo("##axis", &a.axis, "sagittal\0coronal\0axial\0")) { a.slice = (int)a.raw->getsize(a.axis) / 2; a.has_seed = false; a.drawing = false; dirty_all(a); }
+  if (ImGui::Combo("##axis", &a.axis, "axial\0coronal\0sagittal\0")) { a.slice = (int)a.raw->getsize(a.axis) / 2; a.has_seed = false; a.drawing = false; dirty_all(a); }
   size_t nu, nv, ns; dims(a, a.axis, nu, nv, ns);
   ImGui::SameLine(); ImGui::SetNextItemWidth(-FLT_MIN);
   if (ImGui::SliderInt("##slice", &a.slice, 0, (int)ns - 1, "slice %d", ImGuiSliderFlags_AlwaysClamp)) dirty_all(a);

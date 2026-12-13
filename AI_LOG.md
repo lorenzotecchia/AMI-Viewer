@@ -73,11 +73,14 @@ User prompts, verbatim:
 - "is there a way to improve the viewer? by adding responsiveness to the window resizing, the image loaded seems stretched and the interface looks old"
 - "start the VM and check how's the implementation rn, but the changes look good to me, before though if not done already let's commit the work done so far so we can always come back to it we don't like the changed product"
 - "spell the acronym ROI in the GUI"
+- "yes" (to swapping the "axial" and "sagittal" names in the viewer and correcting them in the report)
 
 What the AI (Claude Code, Claude Opus 5.5) did (design: docs/superpowers/specs/2026-12-13-viewer-refresh-design.md; files: main.cpp, viewer.hpp, selftest.cpp):
 - Layout: the five panels are tiled from the window size on every frame (`draw_layout`), with a status line at the bottom. `imgui.ini` is no longer read or written, so the saved file was removed. Minimum window size 1100x640.
 - Proportions: the slice is centred and scaled to fit (`viewer::fit_size`, covered by `test_fit_size`, which failed before the code existed). x and y are drawn 1:1 and z by a "slice thickness" slider (default 2 mm, display only). This replaces "square pixels" and the header spacing on screen.
 - Look: flat dark theme, system font, captions above the controls, "Regions of interest" instead of "ROIs".
+- Axis names: fixed x is now called axial and fixed z sagittal, which matches all six scans (they were swapped). Only the names changed, not the slices or voxel indices.
+- The report and docs/results/summary.md said the max-tree seeds were on the corpus callosum in the mid-sagittal slice x=128. Plotting the seeds on the scans showed x=128 is an axial slice and none is on the corpus callosum; both texts were corrected. The seeds and results are unchanged.
 - Segmentation, Dice, ml and region areas are unchanged.
 - Checked in the VM with screenshots: three window sizes, all three axes, a max-tree seed and volume run, watershed on Pat1, a circle, PNG and annotation export.
 
@@ -143,8 +146,8 @@ Checks (run from the repo root):
 ## Report caveats
 - The header pixdim is (2,1,1) with no qform/sform, which is implausible: the Subj1 brain mask spans 135x178x70 voxels, i.e. 270 mm along x at 2 mm. ml values = voxel count x header voxel volume (0.002 ml) and can be rescaled. The slice view ignores the header and uses a slice thickness slider (display only).
 - The 2 mm most likely belongs to z: at 1x1x2 mm the Subj1-4 and Pat2 brain masks measure about 133-147 x 162-182 x 130-142 mm. The voxel volume is then the same 2 mm^3, so their ml values hold. Pat1 has 176 slices and fits about 1.5 mm, so its ml values would be about 1/3 too high.
-- Region areas use the header too: on z slices (the default view) they are 2x too large if x is really 1 mm, and on x slices 2x too small.
-- The axis names "sagittal" and "axial" are swapped for all six scans: fixed x shows an axial slice, fixed z a sagittal one (not changed).
+- Region areas use the header too: on sagittal slices (fixed z, the default view) they are 2x too large if x is really 1 mm, and on axial slices (fixed x) 2x too small.
+- The axis names fit the provided scans only; the viewer does not read the orientation from the header (it has no qform/sform). Documents from before 2026-12-13 in docs/ use the old, swapped names.
 - Gradient-mode watershed uses the corner-pixel workaround (data[0] set to levels-1 so the provided GetWatershedImage does not invert).
 - The noise view shows raw - AD only; it does not show the added Rician noise (spec deviation).
 - Noise-sigma runs are not reproducible (no fixed seed).
