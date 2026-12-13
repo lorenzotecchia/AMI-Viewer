@@ -353,6 +353,13 @@ inline void blend(std::vector<uint8_t> &rgba, const std::vector<int> &labels, fl
 }
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
+// on-screen size of a w x h slice: as large as fits in the available area with its proportions kept
+inline std::array<float,2> fit_size(float w, float h, float avail_w, float avail_h) {
+  float k = std::max(0.01f, std::min(avail_w / w, avail_h / h));   // never 0: ImGui asserts on empty items
+  return {w * k, h * k};
+}
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
 inline bool save_png(const std::string &path, const std::vector<uint8_t> &rgba, unsigned w, unsigned h) {
   return rgba.size() == (size_t)w * h * 4 && lodepng::encode(path, rgba, w, h, LCT_RGBA, 8) == 0;
 }

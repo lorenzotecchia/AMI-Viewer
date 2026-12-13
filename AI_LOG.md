@@ -68,6 +68,19 @@ What the AI (Claude Code, Claude Opus 5.5) did:
   - `orig` shows the AD slice when AD is the input.
 - It ran the train/test experiments in the VM and wrote `docs/results/` (train.csv, test.csv, summary.md). The protocol and findings are in summary.md.
 
+### Viewer refresh session (2026-12-13)
+User prompts, verbatim:
+- "is there a way to improve the viewer? by adding responsiveness to the window resizing, the image loaded seems stretched and the interface looks old"
+- "start the VM and check how's the implementation rn, but the changes look good to me, before though if not done already let's commit the work done so far so we can always come back to it we don't like the changed product"
+- "spell the acronym ROI in the GUI"
+
+What the AI (Claude Code, Claude Opus 5.5) did (design: docs/superpowers/specs/2026-12-13-viewer-refresh-design.md; files: main.cpp, viewer.hpp, selftest.cpp):
+- Layout: the five panels are tiled from the window size on every frame (`draw_layout`), with a status line at the bottom. `imgui.ini` is no longer read or written, so the saved file was removed. Minimum window size 1100x640.
+- Proportions: the slice is centred and scaled to fit (`viewer::fit_size`, covered by `test_fit_size`, which failed before the code existed). x and y are drawn 1:1 and z by a "slice thickness" slider (default 2 mm, display only). This replaces "square pixels" and the header spacing on screen.
+- Look: flat dark theme, system font, captions above the controls, "Regions of interest" instead of "ROIs".
+- Segmentation, Dice, ml and region areas are unchanged.
+- Checked in the VM with screenshots: three window sizes, all three axes, a max-tree seed and volume run, watershed on Pat1, a circle, PNG and annotation export.
+
 ### Generated documents
 - Design: docs/superpowers/specs/2026-12-08-amip-viewer-design.md
 - Plan: docs/superpowers/plans/2026-12-08-amip-viewer.md (each task is implemented by a Claude subagent from that plan text)
@@ -121,14 +134,17 @@ Files produced or changed by AI, with the grep counts used to check the markers:
   - line 1423: `// header is NULL for slice images; file writing optional` (the components file is written only when `write_components && header != NULL`)
   - lines 1591, 1592: `dimy`/`dimz` defaults in `GetNNeigbours`, `// avoid reading past dimensions[] for 1D/2D` and `// same, for 2D`
 - `.gitignore`: the `amipractical/final_assignment/build/` entry.
-- Documents: `docs/superpowers/specs/2026-12-08-amip-viewer-design.md`, `docs/superpowers/plans/2026-12-08-amip-viewer.md`, `AI_LOG.md`, `docs/ai-log/`.
+- Documents: `docs/superpowers/specs/2026-12-08-amip-viewer-design.md`, `docs/superpowers/specs/2026-12-13-viewer-refresh-design.md`, `docs/superpowers/plans/2026-12-08-amip-viewer.md`, `AI_LOG.md`, `docs/ai-log/`.
 
 Checks (run from the repo root):
-- `grep -n "AI-generated" amipractical/final_assignment/*.cpp amipractical/final_assignment/*.hpp | wc -l` gives **56** (viewer.hpp 24, main.cpp 23, selftest.cpp 9, image_final_assignment.hpp 0).
+- `grep -n "AI-generated" amipractical/final_assignment/*.cpp amipractical/final_assignment/*.hpp | wc -l` gives **64** (viewer.hpp 25, main.cpp 29, selftest.cpp 10, image_final_assignment.hpp 0).
 - `grep -n "CHANGED (final assignment)" amipractical/final_assignment/image_final_assignment.hpp` gives **9** lines (no other AI changes to that header).
 
 ## Report caveats
-- The header pixdim is (2,1,1) with no qform/sform, which is implausible: the Subj1 brain mask spans 135x178x70 voxels, i.e. 270 mm along x at 2 mm. ml values = voxel count x header voxel volume (0.002 ml) and can be rescaled. The slice view has a "square pixels" checkbox (display only).
+- The header pixdim is (2,1,1) with no qform/sform, which is implausible: the Subj1 brain mask spans 135x178x70 voxels, i.e. 270 mm along x at 2 mm. ml values = voxel count x header voxel volume (0.002 ml) and can be rescaled. The slice view ignores the header and uses a slice thickness slider (display only).
+- The 2 mm most likely belongs to z: at 1x1x2 mm the Subj1-4 and Pat2 brain masks measure about 133-147 x 162-182 x 130-142 mm. The voxel volume is then the same 2 mm^3, so their ml values hold. Pat1 has 176 slices and fits about 1.5 mm, so its ml values would be about 1/3 too high.
+- Region areas use the header too: on z slices (the default view) they are 2x too large if x is really 1 mm, and on x slices 2x too small.
+- The axis names "sagittal" and "axial" are swapped for all six scans: fixed x shows an axial slice, fixed z a sagittal one (not changed).
 - Gradient-mode watershed uses the corner-pixel workaround (data[0] set to levels-1 so the provided GetWatershedImage does not invert).
 - The noise view shows raw - AD only; it does not show the added Rician noise (spec deviation).
 - Noise-sigma runs are not reproducible (no fixed seed).
@@ -145,7 +161,7 @@ Checks (run from the repo root):
 Recorded in `docs/ai-log/ledger.md` as deferred minor findings (not fixed):
 - Task 2: CSV header is skipped if the file exists but is empty; `voxel_ml` ignores `xyzt_units` and `pixdim <= 0` and has no test; the one-empty overlap case is untested; the test uses a /tmp path.
 - Task 3: `extract_slice` has no index bounds check (out-of-bounds read under NDEBUG); `guarded` does not catch `std::length_error`; `real_run` does not check that the files loaded; `insert_slice` silently ignores a bad size or index.
-- Task 4: `roi_stats` standard deviation is population std (the ROI table labels it "std (pop.)"); the circle loop is not clipped to the image and huge float-to-long casts are undefined on NaN; `blend` does not clamp alpha; no tests for a too-small mask, `to_rgba` with hi == lo, or a PNG pixel round-trip; `save_png` loses the failure reason. The shared-mask ROI staleness was handled in Task 5 (per-annotation scratch mask).
+- Task 4: `roi_stats` standard deviation is population std (the table labels it "std"); the circle loop is not clipped to the image and huge float-to-long casts are undefined on NaN; `blend` does not clamp alpha; no tests for a too-small mask, `to_rgba` with hi == lo, or a PNG pixel round-trip; `save_png` loses the failure reason. The shared-mask ROI staleness was handled in Task 5 (per-annotation scratch mask).
 - Task 5: (fixed 2026-12-10: a stale volume result is flagged and Save refuses it; the slice-Dice hint appears before a seed) `guarded` only catches `bad_alloc`, and unguarded copies remain; a corrupt `.nii.gz` still dereferences NULL, and the old ad/mask are kept after a failed load; the noise sigma redraws on every refresh (no fixed seed); the GL texture is not deleted; output paths (`results.csv`, default output names) are relative to the working directory; toggled basins are slice-local (the status should say so); `fs::remove` error code ignored on save; threshold T is kept (clamped) on input switch. Still open: the CSV header changed on 2026-12-10, so an older results.csv gets mixed headers (rename it first).
 - Volume maxtree at high levels can be killed by the OOM killer rather than raising `bad_alloc`, and the volume run blocks the UI while it runs.
 - Known limitations of the provided code (diagonal connectivity, watershed inversion depending on `data[0]`) are listed above under "Changes to provided code" and "Task 3".

@@ -3,6 +3,7 @@
 #include "image_final_assignment.hpp"
 #include "viewer.hpp"
 #include <algorithm>
+#include <cfloat>
 #include <filesystem>
 #include <optional>
 #include <set>
@@ -22,7 +23,7 @@ enum Mode { M_Maxtree, M_Watershed, M_Annotate };
 
 // All application state. imageNd has no move ctor and a non-const operator= (R2): volumes live in optionals, filled with emplace().
 struct App {
-  std::string dir, name, status = "pick a subject in the Data window and press Load";
+  std::string dir, name, status = "pick a scan in the Data panel and press Load";
   std::vector<std::string> files; int file_sel = 0;
   std::optional<aip::imageNd<int>> raw, ad, mask;
   int raw_min = 0, raw_max = 1, ad_min = 0, ad_max = 1;
@@ -39,7 +40,7 @@ struct App {
   std::vector<int> ws_labels, raw_sl, ad_sl;
   std::vector<double> ws_means;
   std::vector<uint8_t> sel; Overlap ov{0, 0, 0, 0, 0}; bool ov_ok = false;
-  bool pending_volume = false, square_px = false;   // pending_volume: run next frame so the status text is drawn first
+  bool pending_volume = false; float thick = 2.0f;   // pending_volume: run next frame so the status text is drawn first; thick: slice thickness in mm, display only
   bool proc_dirty = true, sel_dirty = true, img_dirty = true;
 
   // volume-level result ("Run on volume")
@@ -248,20 +249,75 @@ static void save_volume(App &a, const std::vector<int> &d, const std::string &pa
   a.status = (fs::exists(path, ec) && fs::file_size(path, ec) > 0) ? "saved " + path : "save failed: " + path;
 }
 
+static const ImVec4 kAccent(0.23f, 0.45f, 0.84f, 1.0f), kAccentHover(0.30f, 0.52f, 0.90f, 1.0f);
+static const ImGuiWindowFlags kPanel = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse;   // placed by draw_layout
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+static void apply_style() {
+  ImGui::StyleColorsDark();
+  ImGuiStyle &s = ImGui::GetStyle();
+  s.WindowPadding = ImVec2(8, 10); s.FramePadding = ImVec2(8, 5); s.ItemSpacing = ImVec2(8, 7); s.CellPadding = ImVec2(4, 3);
+  s.WindowRounding = 6; s.ChildRounding = s.FrameRounding = s.PopupRounding = s.GrabRounding = 4;
+  s.WindowBorderSize = s.ChildBorderSize = 0; s.ScrollbarSize = 10;
+  ImVec4 *c = s.Colors;
+  const ImVec4 panel(0.11f, 0.12f, 0.14f, 1), frame(0.18f, 0.19f, 0.23f, 1), hover(0.23f, 0.25f, 0.30f, 1);
+  c[ImGuiCol_Text] = ImVec4(0.90f, 0.91f, 0.93f, 1); c[ImGuiCol_TextDisabled] = ImVec4(0.62f, 0.65f, 0.70f, 1);
+  c[ImGuiCol_WindowBg] = c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgActive] = panel;
+  c[ImGuiCol_ChildBg] = ImVec4(0.08f, 0.09f, 0.10f, 1); c[ImGuiCol_PopupBg] = ImVec4(0.14f, 0.15f, 0.18f, 1);
+  c[ImGuiCol_FrameBg] = c[ImGuiCol_Button] = c[ImGuiCol_TableHeaderBg] = frame;
+  c[ImGuiCol_FrameBgHovered] = c[ImGuiCol_FrameBgActive] = c[ImGuiCol_ButtonHovered] = c[ImGuiCol_HeaderHovered] = hover;
+  c[ImGuiCol_Header] = c[ImGuiCol_HeaderActive] = c[ImGuiCol_ButtonActive] = c[ImGuiCol_SliderGrab] = kAccent;
+  c[ImGuiCol_SliderGrabActive] = c[ImGuiCol_CheckMark] = kAccentHover;
+  c[ImGuiCol_Separator] = frame;
+  for (const char *f : {"/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"})
+    if (fs::exists(f)) { ImGui::GetIO().Fonts->AddFontFromFileTTF(f, 16.0f); break; }   // none found: ImGui's built-in font
+}
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+// accent colour when on: the selected option of a row, or the main action of a panel
+static bool accent_button(const char *label, bool on, ImVec2 size = ImVec2(0, 0)) {
+  if (on) { ImGui::PushStyleColor(ImGuiCol_Button, kAccent); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kAccentHover); }
+  bool pressed = ImGui::Button(label, size);
+  if (on) ImGui::PopStyleColor(2);
+  return pressed;
+}
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+// width of one of n equal buttons that fill a row
+static float row_width(int n) { return (ImGui::GetContentRegionAvail().x - (n - 1) * ImGui::GetStyle().ItemSpacing.x) / n; }
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+// caption above a control that fills the panel width
+static void caption(const char *text) { ImGui::TextDisabled("%s", text); ImGui::SetNextItemWidth(-FLT_MIN); }
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+// caption, file name field and Save button; true when Save is pressed
+static bool save_row(const char *text, char *buf, size_t n) {
+  ImGui::PushID(text);
+  ImGui::TextDisabled("%s", text);
+  const ImGuiStyle &s = ImGui::GetStyle();
+  ImGui::SetNextItemWidth(-(ImGui::CalcTextSize("Save").x + 2 * s.FramePadding.x + s.ItemSpacing.x));
+  ImGui::InputText("##file", buf, n);
+  ImGui::SameLine();
+  bool save = ImGui::Button("Save");
+  ImGui::PopID();
+  return save;
+}
+
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
 static void draw_data_window(App &a) {
-  ImGui::Begin("Data");
-  ImGui::TextWrapped("%s", a.dir.c_str());
-  ImGui::BeginChild("files", ImVec2(0, 130), true);
+  ImGui::Begin("Data", nullptr, kPanel);
+  // the list takes the height left over by the two button rows and the caption below it
+  ImGui::BeginChild("files", ImVec2(0, -(2 * ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing())), ImGuiChildFlags_AlwaysUseWindowPadding);
   for (int i = 0; i < (int)a.files.size(); i++)
     if (ImGui::Selectable(a.files[i].c_str(), a.file_sel == i)) a.file_sel = i;
   ImGui::EndChild();
-  if (ImGui::Button("Load")) load_subject(a);
-  ImGui::SameLine(); if (ImGui::Button("Rescan")) scan_files(a);
-  ImGui::Separator();
-  ImGui::InputText("Save NIfTI as", a.nii_out, sizeof a.nii_out);
-  if (ImGui::Button("Save NIfTI") && a.raw) {
-    if (!a.vol_valid) a.status = "run on volume first (Evaluation window)";
+  float w = row_width(2);
+  if (accent_button("Load", true, ImVec2(w, 0))) load_subject(a);
+  ImGui::SameLine(); if (ImGui::Button("Rescan", ImVec2(w, 0))) scan_files(a);
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("folder: %s", a.dir.c_str());
+  if (save_row("save this view's volume as NIfTI", a.nii_out, sizeof a.nii_out) && a.raw) {
+    if (!a.vol_valid) a.status = "run on volume first (Evaluation panel)";
     else if (vol_stale(a)) a.status = "parameters changed since the volume run: run on volume again";
     else if (a.view == V_Levels) save_volume(a, a.vol.levels, a.nii_out);
     else if (a.view == V_Labels) save_volume(a, a.vol.labels, a.nii_out);
@@ -273,43 +329,45 @@ static void draw_data_window(App &a) {
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
 static void draw_mode_window(App &a) {
-  ImGui::Begin("Mode");
-  int m = a.mode;
-  bool ch = ImGui::RadioButton("Maxtree", &m, M_Maxtree); ImGui::SameLine();
-  ch |= ImGui::RadioButton("Watershed", &m, M_Watershed); ImGui::SameLine();
-  ch |= ImGui::RadioButton("Annotate", &m, M_Annotate);
-  if (ch) { a.mode = (Mode)m; dirty_all(a); }
-  ImGui::Separator();
+  ImGui::Begin("Mode", nullptr, kPanel);
+  static const char *mn[3] = {"Maxtree", "Watershed", "Annotate"};
+  float w = row_width(3);
+  for (int m = 0; m < 3; m++) {
+    if (m) ImGui::SameLine();
+    if (accent_button(mn[m], a.mode == m, ImVec2(w, 0))) { a.mode = (Mode)m; dirty_all(a); }
+  }
   if (a.mode != M_Annotate) {
     ImGui::BeginDisabled(!a.ad);
-    if (ImGui::Combo("input", &a.input, "raw\0AD\0")) dirty_all(a);
+    caption("input"); if (ImGui::Combo("##input", &a.input, "raw\0AD\0")) dirty_all(a);
     ImGui::EndDisabled();
   }
   if (a.mode == M_Maxtree) {
-    bool c = ImGui::SliderInt("levels", &a.mtp.levels, 2, 4096, "%d", ImGuiSliderFlags_AlwaysClamp);
+    caption("levels"); bool c = ImGui::SliderInt("##levels", &a.mtp.levels, 2, 4096, "%d", ImGuiSliderFlags_AlwaysClamp);
     int c2 = a.mtp.connectivity == 8, c3 = a.conn3 == 26;
-    if (ImGui::Combo("slice connectivity", &c2, "4\0" "8\0")) { a.mtp.connectivity = c2 ? 8 : 4; c = true; }
+    caption("slice connectivity"); if (ImGui::Combo("##conn2", &c2, "4\0" "8\0")) { a.mtp.connectivity = c2 ? 8 : 4; c = true; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kConnNote);
-    if (ImGui::Combo("volume connectivity", &c3, "6\0" "26\0")) a.conn3 = c3 ? 26 : 6;
+    caption("volume connectivity"); if (ImGui::Combo("##conn3", &c3, "6\0" "26\0")) a.conn3 = c3 ? 26 : 6;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kConnNote);
     if (c) dirty_all(a);
     int tmin = a.input == 1 && a.ad ? a.ad_min : a.raw_min, tmax = a.input == 1 && a.ad ? a.ad_max : a.raw_max;
     a.T = std::min(std::max(a.T, tmin), tmax);
-    if (ImGui::SliderInt("threshold (intensity)", &a.T, tmin, tmax, "%d", ImGuiSliderFlags_AlwaysClamp)) a.sel_dirty = a.img_dirty = true;
+    caption("threshold (intensity)"); if (ImGui::SliderInt("##T", &a.T, tmin, tmax, "%d", ImGuiSliderFlags_AlwaysClamp)) a.sel_dirty = a.img_dirty = true;
     if (!a.has_seed) ImGui::TextWrapped("click in the slice to set the seed");
     else { RunParams p = params_of(a); ImGui::TextWrapped("seed voxel (%zu, %zu, %zu): click in the slice to move it", p.seed[0], p.seed[1], p.seed[2]); }
   } else if (a.mode == M_Watershed) {
-    bool c = ImGui::SliderFloat("sigma", &a.ws_sigma, 0.0f, 3.0f);
+    caption("smoothing sigma"); bool c = ImGui::SliderFloat("##sigma", &a.ws_sigma, 0.0f, 3.0f);
     c |= ImGui::Checkbox("gradient", &a.ws_grad);
-    c |= ImGui::SliderInt("levels", &a.ws_levels, 2, 64, "%d", ImGuiSliderFlags_AlwaysClamp);
-    c |= ImGui::SliderFloat("noise sigma", &a.ws_noise, 0.0f, 200.0f);
+    caption("levels"); c |= ImGui::SliderInt("##ws_levels", &a.ws_levels, 2, 64, "%d", ImGuiSliderFlags_AlwaysClamp);
+    caption("added noise sigma"); c |= ImGui::SliderFloat("##noise", &a.ws_noise, 0.0f, 200.0f);
     if (c) dirty_all(a);
-    bool s = ImGui::SliderInt("lo", &a.lo, a.raw_min, a.raw_max, "%d", ImGuiSliderFlags_AlwaysClamp);
-    s |= ImGui::SliderInt("hi", &a.hi, a.raw_min, a.raw_max, "%d", ImGuiSliderFlags_AlwaysClamp);
+    float sw = row_width(2);
+    ImGui::TextDisabled("select basins with mean intensity");
+    ImGui::SetNextItemWidth(sw); bool s = ImGui::SliderInt("##lo", &a.lo, a.raw_min, a.raw_max, "from %d", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SameLine(); ImGui::SetNextItemWidth(sw); s |= ImGui::SliderInt("##hi", &a.hi, a.raw_min, a.raw_max, "to %d", ImGuiSliderFlags_AlwaysClamp);
     if (s) a.sel_dirty = a.img_dirty = true;
     ImGui::TextWrapped("click a basin in the slice to toggle it");
   } else {
-    ImGui::Combo("tool", &a.tool, "Circle\0Arrow\0Freehand\0");
+    caption("tool"); ImGui::Combo("##tool", &a.tool, "Circle\0Arrow\0Freehand\0");
     ImGui::TextWrapped("press, drag, release in the slice view");
   }
   ImGui::End();
@@ -379,30 +437,37 @@ static void handle_image_input(App &a, const ImgFrame &f) {
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
 static void draw_slice_view(App &a) {
-  ImGui::Begin("Slice view");
-  if (!a.raw) { ImGui::TextUnformatted("no volume loaded"); ImGui::End(); return; }
-  if (ImGui::Combo("axis", &a.axis, "sagittal\0coronal\0axial\0")) { a.slice = (int)a.raw->getsize(a.axis) / 2; a.has_seed = false; a.drawing = false; dirty_all(a); }
+  ImGui::Begin("Slice view", nullptr, kPanel | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+  if (!a.raw) { ImGui::TextDisabled("no scan loaded"); ImGui::End(); return; }
+  ImGui::SetNextItemWidth(110);
+  if (ImGui::Combo("##axis", &a.axis, "sagittal\0coronal\0axial\0")) { a.slice = (int)a.raw->getsize(a.axis) / 2; a.has_seed = false; a.drawing = false; dirty_all(a); }
   size_t nu, nv, ns; dims(a, a.axis, nu, nv, ns);
-  if (ImGui::SliderInt("slice", &a.slice, 0, (int)ns - 1, "%d", ImGuiSliderFlags_AlwaysClamp)) dirty_all(a);
+  ImGui::SameLine(); ImGui::SetNextItemWidth(-FLT_MIN);
+  if (ImGui::SliderInt("##slice", &a.slice, 0, (int)ns - 1, "slice %d", ImGuiSliderFlags_AlwaysClamp)) dirty_all(a);
   static const char *vn[5] = {"orig", "labels", "levels", "noise", "selection"};
+  float w = row_width(5);
   for (int v = 0; v < 5; v++) {
+    if (v) ImGui::SameLine();
     ImGui::BeginDisabled(!view_ok(a, (View)v));
-    if (ImGui::RadioButton(vn[v], a.view == v)) { a.view = (View)v; a.img_dirty = true; }
+    if (accent_button(vn[v], a.view == v, ImVec2(w, 0))) { a.view = (View)v; a.img_dirty = true; }
     ImGui::EndDisabled();
     if (v == V_Noise && !a.ad && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("needs the _AD file");
-    ImGui::SameLine();
   }
-  ImGui::NewLine();
-  if (ImGui::SliderFloat("alpha", &a.alpha, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp)) a.img_dirty = true;
-  ImGui::SameLine(); ImGui::Checkbox("square pixels", &a.square_px);   // display only; ml and ROI areas stay header-based
+  w = row_width(2);
+  ImGui::SetNextItemWidth(w);
+  if (ImGui::SliderFloat("##alpha", &a.alpha, 0.0f, 1.0f, "overlay opacity %.2f", ImGuiSliderFlags_AlwaysClamp)) a.img_dirty = true;
+  ImGui::SameLine(); ImGui::SetNextItemWidth(w);
+  ImGui::BeginDisabled(a.axis == 2);   // z is not in the plane of these slices
+  ImGui::SliderFloat("##thick", &a.thick, 0.5f, 4.0f, "slice thickness %.1f mm", ImGuiSliderFlags_AlwaysClamp);
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("proportions on screen only: ml and region of interest areas keep using the file header");
   refresh(a);
 
-  // display size keeps the physical aspect ratio of the slice
-  nifti_image *h = a.raw->getheader();
-  float pu = h && !a.square_px ? std::max(0.001f, (float)h->pixdim[a.axis == 0 ? 2 : 1]) : 1, pv = h && !a.square_px ? std::max(0.001f, (float)h->pixdim[a.axis == 2 ? 2 : 3]) : 1;
-  ImVec2 av = ImGui::GetContentRegionAvail();
-  float wmm = nu * pu, hmm = nv * pv, k = std::max(1.0f, std::min(av.x / wmm, av.y / hmm));
-  ImVec2 size(wmm * k, hmm * k), p0 = ImGui::GetCursorScreenPos();
+  // shortcut: ignores the header spacing, all provided scans claim 2x1x1 mm with the 2 on the wrong axis; read pixdim here when scans with a valid qform/sform are used
+  ImVec2 av = ImGui::GetContentRegionAvail(), cur = ImGui::GetCursorScreenPos();
+  auto fit = fit_size((float)nu, nv * (a.axis == 2 ? 1.0f : a.thick), av.x, av.y);
+  ImVec2 size(fit[0], fit[1]), p0(cur.x + (av.x - size.x) / 2, cur.y + (av.y - size.y) / 2);
+  ImGui::SetCursorScreenPos(p0);
   ImGui::Image((ImTextureID)(intptr_t)a.tex, size, ImVec2(0, 1), ImVec2(1, 0));
   ImGui::SetCursorScreenPos(p0);
   ImGui::InvisibleButton("##slice_image", size);   // gives the press/drag state and stops the window being dragged by the image
@@ -424,26 +489,26 @@ static void draw_slice_view(App &a) {
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
 static void draw_evaluation_window(App &a) {
-  ImGui::Begin("Evaluation");
+  ImGui::Begin("Evaluation", nullptr, kPanel);
   if (a.pending_volume) { a.pending_volume = false; run_volume(a); }   // status was drawn last frame
-  ImGui::TextWrapped("%s", a.status.c_str());
-  ImGui::Separator();
-  if (!a.mask) ImGui::TextUnformatted("no Brain mask");
-  else if (a.mode == M_Maxtree && !a.has_seed) ImGui::TextUnformatted("slice Dice: click a seed first");
-  else if (a.ov_ok) ImGui::Text("slice  Dice %.3f  Jaccard %.3f", a.ov.dice, a.ov.jaccard);
-  if (a.vol_valid) {
-    if (a.vol.has_ref) ImGui::Text("volume Dice %.3f  Jaccard %.3f", a.vol.ov.dice, a.vol.ov.jaccard);
-    ImGui::Text("segmented %.1f ml, reference %.1f ml", a.vol.seg_ml, a.vol.ref_ml);
-    ImGui::TextWrapped("from: %s", a.vol_row.c_str());
-    if (vol_stale(a)) ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "parameters changed since this run: run on volume again");
-  }
-  if (ImGui::Button("Run on volume")) { a.pending_volume = true; a.status = "running on volume..."; }
+  float w = row_width(2);
+  if (accent_button("Run on volume", true, ImVec2(w, 0))) { a.pending_volume = true; a.status = "running on volume..."; }
   ImGui::SameLine();
-  if (ImGui::Button("Append to results.csv")) {
+  if (ImGui::Button("Append to CSV", ImVec2(w, 0))) {
     if (!a.vol_valid) a.status = "run on volume first";
     else if (!append_csv("results.csv", kCsvHeader, a.vol_row))
       a.status = "could not write results.csv";
     else a.status = "row appended to results.csv";
+  }
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("adds the volume result to results.csv");
+  if (!a.mask) ImGui::TextUnformatted("no Brain mask");
+  else if (a.mode == M_Maxtree && !a.has_seed) ImGui::TextUnformatted("slice Dice: click a seed first");
+  else if (a.ov_ok) ImGui::Text("slice: Dice %.3f, Jaccard %.3f", a.ov.dice, a.ov.jaccard);
+  if (a.vol_valid) {
+    if (a.vol.has_ref) ImGui::Text("volume: Dice %.3f, Jaccard %.3f", a.vol.ov.dice, a.vol.ov.jaccard);
+    ImGui::Text("segmented %.1f ml, reference %.1f ml", a.vol.seg_ml, a.vol.ref_ml);
+    if (vol_stale(a)) { ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.2f, 1.0f)); ImGui::TextWrapped("parameters changed since this run: run on volume again"); ImGui::PopStyleColor(); }
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)); ImGui::TextWrapped("from: %s", a.vol_row.c_str()); ImGui::PopStyleColor();
   }
   ImGui::End();
 }
@@ -482,29 +547,45 @@ static void save_annotations(App &a) {
 
 // AI-generated (Claude Opus 5.5), see AI_LOG.md
 static void draw_roi_window(App &a) {
-  ImGui::Begin("ROIs");
-  if (ImGui::BeginTable("rois", 7, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
-    for (const char *c : {"id", "type", "axis", "slice", "area mm2", "mean", "std (pop.)"}) ImGui::TableSetupColumn(c);
+  ImGui::Begin("Regions of interest", nullptr, kPanel);
+  if (ImGui::BeginTable("rois", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+    for (const char *c : {"id", "type", "slice", "mm\xC2\xB2", "mean", "std"}) ImGui::TableSetupColumn(c);
     ImGui::TableHeadersRow();
     for (size_t i = 0; i < a.anns.size() && i < a.rois.size(); i++) {
       ImGui::TableNextRow();
       ImGui::TableNextColumn(); ImGui::Text("%d", (int)i + 1);
       ImGui::TableNextColumn(); ImGui::TextUnformatted(kToolNames[a.anns[i].type]);
-      ImGui::TableNextColumn(); ImGui::TextUnformatted(kAxisNames[a.anns[i].axis]);
-      ImGui::TableNextColumn(); ImGui::Text("%d", (int)a.anns[i].slice);
+      ImGui::TableNextColumn(); ImGui::Text("%s %d", kAxisNames[a.anns[i].axis], (int)a.anns[i].slice);
       ImGui::TableNextColumn(); ImGui::Text("%.1f", a.rois[i].area_mm2);
       ImGui::TableNextColumn(); ImGui::Text("%.1f", a.rois[i].mean);
       ImGui::TableNextColumn(); ImGui::Text("%.1f", a.rois[i].std);
     }
     ImGui::EndTable();
   }
-  ImGui::InputText("annotations NIfTI", a.ann_nii, sizeof a.ann_nii);
-  if (ImGui::Button("Save annotations") && a.raw) save_annotations(a);
-  ImGui::InputText("PNG", a.png_out, sizeof a.png_out);
-  if (ImGui::Button("Save PNG") && a.raw) save_png_view(a);
-  ImGui::SameLine();
-  if (ImGui::Button("Clear")) { a.anns.clear(); a.rois.clear(); a.drawing = false; }
+  if (save_row("annotations as NIfTI", a.ann_nii, sizeof a.ann_nii) && a.raw) save_annotations(a);
+  if (save_row("this view as PNG", a.png_out, sizeof a.png_out) && a.raw) save_png_view(a);
+  if (ImGui::Button("Clear annotations")) { a.anns.clear(); a.rois.clear(); a.drawing = false; }
   ImGui::End();
+}
+
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+// tiles the panels over the window on every frame: side columns keep their width, the slice view takes the rest
+static void draw_layout(App &a) {
+  const float gap = 8, left = 300, right = 350, bar = ImGui::GetTextLineHeight() + 12;
+  const ImVec2 ws = ImGui::GetIO().DisplaySize;
+  const float h = ws.y - bar - 3 * gap, data_h = std::min(330.0f, 0.42f * h), eval_h = std::min(270.0f, 0.42f * h), rx = ws.x - right - gap;
+  auto place = [](float x, float y, float w, float ht) { ImGui::SetNextWindowPos(ImVec2(x, y)); ImGui::SetNextWindowSize(ImVec2(w, ht)); };
+  place(gap, gap, left, data_h);                                   draw_data_window(a);
+  place(gap, 2 * gap + data_h, left, h - data_h - gap);            draw_mode_window(a);
+  place(2 * gap + left, gap, rx - left - 3 * gap, h);              draw_slice_view(a);
+  place(rx, gap, right, eval_h);                                   draw_evaluation_window(a);
+  place(rx, 2 * gap + eval_h, right, h - eval_h - gap);            draw_roi_window(a);
+  place(gap, ws.y - bar - gap, ws.x - 2 * gap, bar);               // last, so it shows what the panels just reported
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 6));
+  ImGui::Begin("Status", nullptr, kPanel | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar);
+  ImGui::TextUnformatted(a.status.c_str());
+  ImGui::End();
+  ImGui::PopStyleVar();
 }
 
 static void glfw_error_callback(int error, const char *description) {
@@ -541,6 +622,7 @@ int main(int argc, char **argv) {
   GLFWwindow *window = glfwCreateWindow(1280, 800, "AMIP NIfTI viewer", nullptr, nullptr);
   if (window == nullptr)
     return 1;
+  glfwSetWindowSizeLimits(window, 1100, 640, GLFW_DONT_CARE, GLFW_DONT_CARE);
   glfwMakeContextCurrent(window);
   glfwSwapInterval(1); // Enable vsync
 
@@ -549,9 +631,8 @@ int main(int argc, char **argv) {
   ImGui::CreateContext();
   ImGuiIO &io = ImGui::GetIO();
   io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-  ImGui::StyleColorsDark();
-  ImGui::GetStyle().FrameRounding = 3.0f;
-  ImGui::GetStyle().GrabRounding = 3.0f;
+  io.IniFilename = nullptr;   // the layout follows the window, nothing to remember
+  apply_style();
 
   // Setup Platform/Renderer backends
   ImGui_ImplGlfw_InitForOpenGL(window, true);
@@ -561,7 +642,7 @@ int main(int argc, char **argv) {
   app.dir = argc > 1 ? argv[1] : "../../../amipractical_data/final_assignment";
   scan_files(app);
   if (app.files.empty()) app.status = "no .nii.gz files in " + app.dir;
-  ImVec4 clear_color = ImVec4(0.10f, 0.10f, 0.12f, 1.00f);
+  ImVec4 clear_color = ImVec4(0.06f, 0.06f, 0.07f, 1.00f);
 
   while (!glfwWindowShouldClose(window)) {
     glfwPollEvents();
@@ -574,16 +655,7 @@ int main(int argc, char **argv) {
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
 
-    ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);   ImGui::SetNextWindowSize(ImVec2(300, 260), ImGuiCond_FirstUseEver);
-    draw_data_window(app);
-    ImGui::SetNextWindowPos(ImVec2(10, 280), ImGuiCond_FirstUseEver);  ImGui::SetNextWindowSize(ImVec2(300, 400), ImGuiCond_FirstUseEver);
-    draw_mode_window(app);
-    ImGui::SetNextWindowPos(ImVec2(320, 10), ImGuiCond_FirstUseEver);  ImGui::SetNextWindowSize(ImVec2(620, 700), ImGuiCond_FirstUseEver);
-    draw_slice_view(app);
-    ImGui::SetNextWindowPos(ImVec2(950, 10), ImGuiCond_FirstUseEver);  ImGui::SetNextWindowSize(ImVec2(320, 230), ImGuiCond_FirstUseEver);
-    draw_evaluation_window(app);
-    ImGui::SetNextWindowPos(ImVec2(950, 250), ImGuiCond_FirstUseEver); ImGui::SetNextWindowSize(ImVec2(320, 400), ImGuiCond_FirstUseEver);
-    draw_roi_window(app);
+    draw_layout(app);
 
     // Rendering
     ImGui::Render();

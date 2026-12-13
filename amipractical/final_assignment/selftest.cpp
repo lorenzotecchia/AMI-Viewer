@@ -170,6 +170,14 @@ int eval_run(int argc, char **argv) {
   return viewer::append_csv(csv, viewer::kCsvHeader, row) ? 0 : 1;
 }
 
+// AI-generated (Claude Opus 5.5), see AI_LOG.md
+void test_fit_size() {
+  auto near = [](float a, float b) { return std::fabs(a - b) < 1e-3f; };
+  auto s = viewer::fit_size(256, 172, 1024, 300); assert(near(s[1], 300) && near(s[0] / s[1], 256.f / 172));   // height limits
+  s = viewer::fit_size(256, 172, 128, 900); assert(near(s[0], 128) && near(s[1], 86));                          // width limits, shrinks below 1:1
+  s = viewer::fit_size(256, 256, -5, 0); assert(s[0] > 0 && s[1] > 0);                                          // no room: never an empty item
+}
+
 int main(int argc, char **argv) {
   if (argc > 1 && std::string(argv[1]) == "--eval") return eval_run(argc, argv);
   if (argc > 2 && std::string(argv[1]) == "--real") return real_run(argv[2]);
@@ -189,5 +197,6 @@ int main(int argc, char **argv) {
   test_noise_and_oom();
   test_raster();
   test_display_png();
+  test_fit_size();
   std::cout << "ALL OK\n";
 }
