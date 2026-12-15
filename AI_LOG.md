@@ -75,6 +75,8 @@ User prompts, verbatim:
 - "spell the acronym ROI in the GUI"
 - "yes" (to swapping the "axial" and "sagittal" names in the viewer and correcting them in the report)
 - "the responsiveness, the gui and the centering of the loaded image are good, but could you please make the image not so zoomed bc you can see artifacts when the image is soo zoomed in"
+- "the levels sliders for both the watershed and the maxtree are too high there are some values that don't affect any change in the image, so they can be dropped,"
+- "make cherrypicked screenshot of the functionalities of the viewer"
 
 What the AI (Claude Code, Claude Opus 5.5) did (design: docs/superpowers/specs/2026-12-13-viewer-refresh-design.md; files: main.cpp, viewer.hpp, selftest.cpp):
 - Layout: the five panels are tiled from the window size on every frame (`draw_layout`), with a status line at the bottom. `imgui.ini` is no longer read or written, so the saved file was removed. Minimum window size 1100x640.
@@ -83,6 +85,8 @@ What the AI (Claude Code, Claude Opus 5.5) did (design: docs/superpowers/specs/2
 - Look: flat dark theme, system font, captions above the controls, "Regions of interest" instead of "ROIs".
 - Axis names: fixed x is now called axial and fixed z sagittal, which matches all six scans (they were swapped). Only the names changed, not the slices or voxel indices.
 - The report and docs/results/summary.md said the max-tree seeds were on the corpus callosum in the mid-sagittal slice x=128. Plotting the seeds on the scans showed x=128 is an axial slice and none is on the corpus callosum; both texts were corrected. The seeds and results are unchanged.
+- Levels sliders: the max-tree slider now ends at the intensity range of the loaded input (255 on AD) instead of 4096, because `getMaxtree` gives an identical tree from there on (checked in `test_quant_level` and on Subj1 and Subj4). The watershed slider ends at 32 instead of 64. Values of 33-64 did still change the result, but mostly added over-segmentation, and the train Dice already falls from 8 to 32 levels.
+- Screenshots: the viewer was operated in the VM by a click-and-capture script, with the settings from the report; the pictures are in the report folder (figures/viewer). The volume results shown in the GUI for Subj1 (max-tree and watershed) are identical to the `selftest --eval` rows.
 - Segmentation, Dice, ml and region areas are unchanged.
 - Checked in the VM with screenshots: three window sizes, all three axes, a max-tree seed and volume run, watershed on Pat1, a circle, PNG and annotation export.
 

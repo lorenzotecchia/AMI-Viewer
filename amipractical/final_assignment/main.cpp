@@ -344,14 +344,15 @@ static void draw_mode_window(App &a) {
     ImGui::EndDisabled();
   }
   if (a.mode == M_Maxtree) {
-    caption("levels"); bool c = ImGui::SliderInt("##levels", &a.mtp.levels, 2, 4096, "%d", ImGuiSliderFlags_AlwaysClamp);
+    int tmin = a.input == 1 && a.ad ? a.ad_min : a.raw_min, tmax = a.input == 1 && a.ad ? a.ad_max : a.raw_max;
+    int lmax = a.raw ? std::max(2, tmax - tmin) : 256;   // from the intensity range on, getMaxtree keeps every intensity: more levels change nothing
+    caption("levels"); bool c = ImGui::SliderInt("##levels", &a.mtp.levels, 2, lmax, "%d", ImGuiSliderFlags_AlwaysClamp);
     int c2 = a.mtp.connectivity == 8, c3 = a.conn3 == 26;
     caption("slice connectivity"); if (ImGui::Combo("##conn2", &c2, "4\0" "8\0")) { a.mtp.connectivity = c2 ? 8 : 4; c = true; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kConnNote);
     caption("volume connectivity"); if (ImGui::Combo("##conn3", &c3, "6\0" "26\0")) a.conn3 = c3 ? 26 : 6;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kConnNote);
     if (c) dirty_all(a);
-    int tmin = a.input == 1 && a.ad ? a.ad_min : a.raw_min, tmax = a.input == 1 && a.ad ? a.ad_max : a.raw_max;
     a.T = std::min(std::max(a.T, tmin), tmax);
     caption("threshold (intensity)"); if (ImGui::SliderInt("##T", &a.T, tmin, tmax, "%d", ImGuiSliderFlags_AlwaysClamp)) a.sel_dirty = a.img_dirty = true;
     if (!a.has_seed) ImGui::TextWrapped("click in the slice to set the seed");
@@ -359,7 +360,7 @@ static void draw_mode_window(App &a) {
   } else if (a.mode == M_Watershed) {
     caption("smoothing sigma"); bool c = ImGui::SliderFloat("##sigma", &a.ws_sigma, 0.0f, 3.0f);
     c |= ImGui::Checkbox("gradient", &a.ws_grad);
-    caption("levels"); c |= ImGui::SliderInt("##ws_levels", &a.ws_levels, 2, 64, "%d", ImGuiSliderFlags_AlwaysClamp);
+    caption("levels"); c |= ImGui::SliderInt("##ws_levels", &a.ws_levels, 2, 32, "%d", ImGuiSliderFlags_AlwaysClamp);
     caption("added noise sigma"); c |= ImGui::SliderFloat("##noise", &a.ws_noise, 0.0f, 200.0f);
     if (c) dirty_all(a);
     float sw = row_width(2);

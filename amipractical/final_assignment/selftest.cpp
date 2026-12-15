@@ -55,6 +55,8 @@ void test_quant_level() {
   auto r = viewer::run_maxtree(im, {64, 4});
   auto selA = viewer::maxtree_select(r, 22, viewer::quant_level(1500, 500, 1500, 64)); assert(std::count(selA.begin(), selA.end(), 1) == 9);
   auto none = viewer::maxtree_select(r, 22, viewer::quant_level(5000, 500, 1500, 64)); assert(std::count(none.begin(), none.end(), 1) == 0);  // T above max
+  auto cap = viewer::run_maxtree(im, {1000, 4}), over = viewer::run_maxtree(im, {4096, 4});   // the levels slider ends at the range: more must change nothing
+  assert(cap.labels == over.labels && cap.levels == over.levels);
 }
 void test_maxtree_select_offset() {   // non-zero minimum and range >= levels -> quantisation active
   auto im = two_squares(); for (auto &v : *im.getdata_ptr()) v = v * 10 + 500;   // bg 500, B 1000, A 1500
